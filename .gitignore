@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+coverage/
+.expo/
+.turbo/
+*.keystore
+*.jks
+google-service-account*.json
+credentials.json
+*.log
+.DS_Store
+backend/src/generated/
+mobile/web-build/

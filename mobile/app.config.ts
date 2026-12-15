@@ -1,0 +1,39 @@
+import type { ExpoConfig, ConfigContext } from "expo/config";
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: process.env.EXPO_PUBLIC_APP_NAME ?? "Finora",
+  slug: "finora",
+  version: "1.0.0",
+  orientation: "portrait",
+  userInterfaceStyle: "automatic",
+  scheme: "finora",
+  plugins: [
+    "expo-router",
+    "expo-secure-store",
+    [
+      "expo-local-authentication",
+      { faceIDPermission: "Use o Face ID para proteger seus dados no Finora." },
+    ],
+    [
+      "expo-notifications",
+      { color: "#5B5CE2", defaultChannel: "financial-reminders" },
+    ],
+    "expo-iap",
+  ],
+  experiments: { typedRoutes: true },
+  android: {
+    package: process.env.ANDROID_PACKAGE_NAME ?? "com.yourcompany.finora",
+    versionCode: 1,
+    adaptiveIcon: { backgroundColor: "#5B5CE2" },
+    permissions: ["USE_BIOMETRIC", "POST_NOTIFICATIONS"],
+  },
+  ios: {
+    bundleIdentifier:
+      process.env.IOS_BUNDLE_IDENTIFIER ?? "com.yourcompany.finora",
+    supportsTablet: true,
+  },
+  extra: { eas: { projectId: process.env.EAS_PROJECT_ID } },
+  runtimeVersion: { policy: "appVersion" },
+  updates: { fallbackToCacheTimeout: 0 },
+});

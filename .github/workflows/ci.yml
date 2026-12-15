@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        workspace: [backend, mobile]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint -w ${{ matrix.workspace }}
+      - run: npm run typecheck -w ${{ matrix.workspace }}
+      - run: npm test -w ${{ matrix.workspace }}
+      - run: npm run build -w ${{ matrix.workspace }}

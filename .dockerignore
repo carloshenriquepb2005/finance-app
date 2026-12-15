@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+**/dist
+**/coverage
+**/.expo
+*.log
+*.jks
+*.keystore
+google-service-account*.json

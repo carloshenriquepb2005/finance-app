@@ -1,0 +1,13 @@
+# Finora contributor guide
+
+## Product invariants
+
+- Store money as PostgreSQL `numeric(19,4)` and use Prisma `Decimal`; never use floating-point arithmetic for persisted money.
+- Derive ownership from the validated Supabase bearer token. Never accept `userId` as authority from clients.
+- Every query for private data must include `userId`. Multi-record financial operations must run in one database transaction.
+- Never expose the Supabase service role, database URL, Google credentials, tokens, or financial descriptions in logs.
+- Schema changes require versioned migrations. Do not use `prisma db push` for normal development or production.
+
+## Workflow
+
+Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` before handoff. Keep API routes under `/v1`; document new environment variables and update OpenAPI annotations. UI copy belongs in `mobile/src/i18n` and visual values belong in theme tokens.
