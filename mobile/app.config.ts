@@ -22,7 +22,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ],
   experiments: { typedRoutes: true },
   android: {
-    package: process.env.ANDROID_PACKAGE_NAME ?? "com.yourcompany.finora",
+    package: process.env.ANDROID_PACKAGE_NAME ?? "br.com.finora.familia",
     versionCode: 1,
     adaptiveIcon: { backgroundColor: "#5B5CE2" },
     permissions: ["USE_BIOMETRIC", "POST_NOTIFICATIONS"],

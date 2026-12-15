@@ -1,6 +1,6 @@
 # Finora
 
-Finora is a privacy-conscious personal finance app for Android. The monorepo contains an Expo/React Native client and a modular NestJS REST API backed by Supabase PostgreSQL and Supabase Auth.
+Finora is a privacy-conscious family finance app for Android and the web: family groups with admins, per-person card and account sharing, and AI-assisted expense entry (Groq). The monorepo contains an Expo/React Native client and a modular NestJS REST API backed by Supabase PostgreSQL and Supabase Auth.
 
 ## Architecture and stack
 
@@ -53,7 +53,7 @@ Create a project, copy its direct connection URL to `DIRECT_URL`, the runtime po
 
 ## Production and Google Play
 
-The backend includes a non-root multi-stage Docker image. Mobile builds use EAS profiles from `mobile/eas.json`. Full setup, secret locations, billing/RTDN setup, rollout, recovery, and troubleshooting are in [docs/deployment.md](docs/deployment.md), [docs/play-store.md](docs/play-store.md), and [docs/environment-setup.md](docs/environment-setup.md).
+The backend includes a non-root multi-stage Docker image. Mobile builds use EAS profiles from `mobile/eas.json`. Publishing on Cloudflare + Render and building the APK is described step by step in [docs/publicar.md](docs/publicar.md). Secret locations, rollout, recovery, and troubleshooting are in [docs/deployment.md](docs/deployment.md), [docs/play-store.md](docs/play-store.md), and [docs/environment-setup.md](docs/environment-setup.md).
 
 External credentials and store resources are intentionally not invented. See [docs/production-checklist.md](docs/production-checklist.md) before release.
 
