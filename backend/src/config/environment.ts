@@ -21,6 +21,8 @@ const environmentSchema = z.object({
   DIRECT_URL: optionalString(z.string().min(1)),
   APP_ENCRYPTION_KEY: optionalString(z.string().min(32)),
   SENTRY_DSN: optionalString(),
+  GROQ_API_KEY: optionalString(),
+  GROQ_MODEL: optionalString(),
   RATE_LIMIT_TTL_SECONDS: z.coerce.number().int().positive().default(60),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(100),
 });

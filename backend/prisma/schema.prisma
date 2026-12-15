@@ -104,6 +104,7 @@ model Profile {
   monthlySnapshots        MonthlyFinancialSnapshot[]
   auditEvents             AuditEvent[]
   familyMembership        FamilyMember?
+  categoryRules           CategoryRule[]
 
   @@map("profiles")
 }
@@ -159,6 +160,7 @@ model Category {
   user         Profile?      @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions Transaction[]
   budgets      Budget[]
+  rules        CategoryRule[]
 
   @@unique([userId, name, type])
   @@index([userId, type, active])
@@ -470,4 +472,18 @@ model ResourceShare {
   @@index([accountId])
   @@index([creditCardId])
   @@map("resource_shares")
+}
+
+model CategoryRule {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  keyword    String   @db.VarChar(80)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       Profile  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, keyword])
+  @@index([categoryId])
+  @@map("category_rules")
 }
