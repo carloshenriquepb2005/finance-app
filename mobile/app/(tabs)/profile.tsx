@@ -1,3 +1,4 @@
+import { copy } from "../../src/i18n/family";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
@@ -80,26 +81,9 @@ export default function ProfileScreen() {
               {profile.data?.email ?? "Carregando dados…"}
             </Text>
           </View>
-          <View style={[styles.plan, { backgroundColor: colors.primarySoft }]}>
-            <Text
-              style={{ color: colors.primary, fontWeight: "800", fontSize: 11 }}
-            >
-              {profile.data?.plan ?? "FREE"}
-            </Text>
-          </View>
+          
         </View>
-        <Pressable
-          onPress={() => router.push("/premium")}
-          style={[styles.premium, { backgroundColor: colors.primary }]}
-        >
-          <View>
-            <Text style={styles.premiumTitle}>Conheça o Finora Premium</Text>
-            <Text style={styles.premiumBody}>
-              Relatórios, metas e contas sem limites.
-            </Text>
-          </View>
-          <Ionicons name="arrow-forward-circle" size={30} color="#FFF" />
-        </Pressable>
+        
         <Text style={[styles.section, { color: colors.textMuted }]}>
           APARÊNCIA
         </Text>
@@ -147,6 +131,39 @@ export default function ProfileScreen() {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
+          {(
+            [
+              {
+                label: copy.menu.family,
+                icon: "people-outline",
+                href: "/(tabs)/family",
+              },
+              {
+                label: copy.menu.cards,
+                icon: "card-outline",
+                href: "/(tabs)/cards",
+              },
+            ] as const
+          ).map((item) => (
+            <Pressable
+              key={item.href}
+              onPress={() => router.push(item.href)}
+              style={[
+                styles.menuRow,
+                { borderBottomColor: colors.border, borderBottomWidth: 1 },
+              ]}
+            >
+              <Ionicons name={item.icon} size={21} color={colors.primary} />
+              <Text style={{ color: colors.text, flex: 1, fontWeight: "600" }}>
+                {item.label}
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.textMuted}
+              />
+            </Pressable>
+          ))}
           {menu.map((item, index) => (
             <Pressable
               key={item.label}
@@ -228,21 +245,6 @@ const styles = StyleSheet.create({
   },
   avatarText: { color: "#FFF", fontWeight: "800", fontSize: 18 },
   name: { fontWeight: "800", fontSize: 17 },
-  plan: {
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  premium: {
-    minHeight: 92,
-    borderRadius: radius.xl,
-    padding: spacing.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  premiumTitle: { color: "#FFF", fontWeight: "800", fontSize: 16 },
-  premiumBody: { color: "rgba(255,255,255,0.75)", fontSize: 12, marginTop: 5 },
   section: {
     fontSize: 11,
     fontWeight: "800",

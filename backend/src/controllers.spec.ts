@@ -1,7 +1,4 @@
-import {
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { AccountsController } from './modules/accounts/accounts.controller.js';
 import { BudgetsController } from './modules/budgets/budgets.controller.js';
 import { CategoriesController } from './modules/categories/categories.controller.js';
@@ -14,7 +11,6 @@ import { NotificationsController } from './modules/notifications/notifications.c
 import { ProfilesController } from './modules/profiles/profiles.controller.js';
 import { RecurringController } from './modules/recurring-transactions/recurring.controller.js';
 import { ReportsController } from './modules/reports/reports.controller.js';
-import { SubscriptionsController } from './modules/subscriptions/subscriptions.controller.js';
 import { TransactionsController } from './modules/transactions/transactions.controller.js';
 import { TransfersController } from './modules/transactions/transfers.controller.js';
 
@@ -31,7 +27,7 @@ describe('controllers', () => {
       {
         run: (s) => new AccountsController(s as never).list(user),
         method: 'list',
-        args: [user.id],
+        args: [user.id, 'mine'],
       },
       {
         run: (s) =>
@@ -47,12 +43,12 @@ describe('controllers', () => {
       {
         run: (s) => new CreditCardsController(s as never).list(user),
         method: 'list',
-        args: [user.id],
+        args: [user.id, 'mine'],
       },
       {
         run: (s) => new DashboardController(s as never).summary(user),
         method: 'summary',
-        args: [user.id],
+        args: [user.id, 'mine'],
       },
       {
         run: (s) => new GoalsController(s as never).list(user),
@@ -80,7 +76,7 @@ describe('controllers', () => {
             month: new Date(0),
           }),
         method: 'monthly',
-        args: [user.id, new Date(0)],
+        args: [user.id, new Date(0), 'mine'],
       },
       {
         run: (s) => new TransactionsController(s as never).list(user, dto),
@@ -106,7 +102,7 @@ describe('controllers', () => {
     const service = { csv: jest.fn().mockResolvedValue('csv'), pdf: jest.fn() };
     const response = { setHeader: jest.fn(), send: jest.fn() };
     await new ExportsController(service as never).csv(user, response as never);
-    expect(service.csv).toHaveBeenCalledWith(user.id);
+    expect(service.csv).toHaveBeenCalledWith(user.id, 'mine');
     expect(response.setHeader).toHaveBeenCalledWith(
       'Content-Type',
       'text/csv; charset=utf-8',
@@ -128,26 +124,5 @@ describe('controllers', () => {
     await expect(unhealthy.check()).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
-  });
-
-  it('verifies the RTDN channel before processing a notification', async () => {
-    const service = {
-      processRtdn: jest.fn().mockResolvedValue({ accepted: true }),
-    };
-    const config = { get: jest.fn().mockReturnValue('secret') };
-    const controller = new SubscriptionsController(
-      service as never,
-      config as never,
-    );
-    expect(() =>
-      controller.rtdn('wrong', { message: { data: '' } } as never),
-    ).toThrow(UnauthorizedException);
-    const data = Buffer.from(
-      JSON.stringify({ subscriptionNotification: { purchaseToken: 'token' } }),
-    ).toString('base64');
-    await expect(
-      controller.rtdn('secret', { message: { data } } as never),
-    ).resolves.toEqual({ accepted: true });
-    expect(service.processRtdn).toHaveBeenCalledWith('token');
   });
 });

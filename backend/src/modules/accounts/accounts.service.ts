@@ -4,7 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
-import { PlanLimits } from '../../common/constants/plan-limits.js';
+import {
+  accountAccessWhere,
+  readAccess,
+  type ViewScope,
+} from '../../common/access/access.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
 import type { UpdateAccountDto } from './dto/update-account.dto.js';
@@ -13,9 +17,11 @@ import type { UpdateAccountDto } from './dto/update-account.dto.js';
 export class AccountsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(userId: string) {
+  async list(userId: string, view: ViewScope = 'mine') {
+    const access = await readAccess(this.prisma, userId, view);
     return this.prisma.account.findMany({
-      where: { userId, active: true },
+      where: { AND: [accountAccessWhere(access)], active: true },
+      include: { user: { select: { id: true, name: true } } },
       orderBy: { createdAt: 'asc' },
     });
   }
@@ -29,22 +35,14 @@ export class AccountsService {
   }
 
   async create(userId: string, dto: CreateAccountDto) {
-    const [profile, accountCount] = await Promise.all([
-      this.prisma.profile.findUnique({
-        where: { id: userId },
-        select: { plan: true },
-      }),
-      this.prisma.account.count({ where: { userId, active: true } }),
-    ]);
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
     if (!profile)
       throw new NotFoundException(
         'Perfil não encontrado. Confirme seu e-mail e entre novamente.',
       );
-    if (accountCount >= PlanLimits[profile.plan].accounts) {
-      throw new BadRequestException(
-        'Você atingiu o limite de contas do plano atual.',
-      );
-    }
     const initialBalance = new Prisma.Decimal(dto.initialBalance);
     return this.prisma.$transaction(async (tx) => {
       const account = await tx.account.create({

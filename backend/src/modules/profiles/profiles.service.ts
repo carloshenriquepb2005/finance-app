@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -37,6 +38,21 @@ export class ProfilesService {
     });
   }
   async deleteAccount(userId: string) {
+    const membership = await this.prisma.familyMember.findUnique({
+      where: { userId },
+      select: {
+        role: true,
+        family: { select: { members: { select: { role: true } } } },
+      },
+    });
+    if (
+      membership?.role === 'ADMIN' &&
+      membership.family.members.length > 1 &&
+      membership.family.members.filter((m) => m.role === 'ADMIN').length === 1
+    )
+      throw new ConflictException(
+        'Você é o único admin da sua família. Promova outra pessoa antes de excluir a conta.',
+      );
     const url = this.config.getOrThrow<string>('SUPABASE_URL');
     const serviceKey = this.config.get<string>('SUPABASE_SERVICE_ROLE_KEY');
     if (!serviceKey)

@@ -70,6 +70,11 @@ enum SubscriptionStatus {
   PENDING
 }
 
+enum FamilyRole {
+  ADMIN
+  MEMBER
+}
+
 enum Plan {
   FREE
   PREMIUM
@@ -98,6 +103,8 @@ model Profile {
   deviceTokens            DeviceToken[]
   monthlySnapshots        MonthlyFinancialSnapshot[]
   auditEvents             AuditEvent[]
+  familyMembership        FamilyMember?
+  categoryRules           CategoryRule[]
 
   @@map("profiles")
 }
@@ -133,6 +140,7 @@ model Account {
   updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
   user           Profile       @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions   Transaction[]
+  shares         ResourceShare[]
 
   @@index([userId, active])
   @@map("accounts")
@@ -152,6 +160,7 @@ model Category {
   user         Profile?      @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions Transaction[]
   budgets      Budget[]
+  rules        CategoryRule[]
 
   @@unique([userId, name, type])
   @@index([userId, type, active])
@@ -214,6 +223,7 @@ model CreditCard {
   invoices       CreditCardInvoice[]
   installments   CreditCardInstallment[]
   transactions   Transaction[]
+  shares         ResourceShare[]
 
   @@index([userId, active])
   @@map("credit_cards")
@@ -406,4 +416,74 @@ model AuditEvent {
   @@index([userId, createdAt(sort: Desc)])
   @@index([event, createdAt(sort: Desc)])
   @@map("audit_events")
+}
+
+model Family {
+  id        String         @id @default(uuid()) @db.Uuid
+  name      String         @db.VarChar(80)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  members   FamilyMember[]
+  invites   FamilyInvite[]
+
+  @@map("families")
+}
+
+model FamilyMember {
+  id        String          @id @default(uuid()) @db.Uuid
+  familyId  String          @map("family_id") @db.Uuid
+  userId    String          @unique @map("user_id") @db.Uuid
+  role      FamilyRole      @default(MEMBER)
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  family    Family          @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  user      Profile         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shares    ResourceShare[]
+
+  @@index([familyId])
+  @@map("family_members")
+}
+
+model FamilyInvite {
+  id        String    @id @default(uuid()) @db.Uuid
+  familyId  String    @map("family_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  family    Family    @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@map("family_invites")
+}
+
+model ResourceShare {
+  id           String       @id @default(uuid()) @db.Uuid
+  memberId     String       @map("member_id") @db.Uuid
+  accountId    String?      @map("account_id") @db.Uuid
+  creditCardId String?      @map("credit_card_id") @db.Uuid
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  member       FamilyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  account      Account?     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  creditCard   CreditCard?  @relation(fields: [creditCardId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, accountId])
+  @@unique([memberId, creditCardId])
+  @@index([accountId])
+  @@index([creditCardId])
+  @@map("resource_shares")
+}
+
+model CategoryRule {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  keyword    String   @db.VarChar(80)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       Profile  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, keyword])
+  @@index([categoryId])
+  @@map("category_rules")
 }

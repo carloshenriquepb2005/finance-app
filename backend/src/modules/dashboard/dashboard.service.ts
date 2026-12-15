@@ -5,6 +5,12 @@ import {
   TransactionType,
 } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import {
+  accountAccessWhere,
+  readAccess,
+  transactionAccessWhere,
+  type ViewScope,
+} from '../../common/access/access.js';
 
 function monthBounds(date = new Date()) {
   return {
@@ -17,7 +23,9 @@ function monthBounds(date = new Date()) {
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async summary(userId: string) {
+  async summary(userId: string, view: ViewScope = 'mine') {
+    const access = await readAccess(this.prisma, userId, view);
+    const visible = { AND: [transactionAccessWhere(access)] };
     const { start, end } = monthBounds();
     const sixMonthsAgo = new Date(
       Date.UTC(start.getUTCFullYear(), start.getUTCMonth() - 5, 1),
@@ -25,7 +33,7 @@ export class DashboardService {
     const nextWeek = new Date();
     nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
     const commonMonth = {
-      userId,
+      ...visible,
       status: TransactionStatus.PAID,
       transactionDate: { gte: start, lt: end },
     };
@@ -42,7 +50,7 @@ export class DashboardService {
       budgets,
     ] = await Promise.all([
       this.prisma.account.aggregate({
-        where: { userId, active: true },
+        where: { AND: [accountAccessWhere(access)], active: true },
         _sum: { currentBalance: true },
       }),
       this.prisma.transaction.aggregate({
@@ -54,7 +62,7 @@ export class DashboardService {
         _sum: { amount: true },
       }),
       this.prisma.transaction.findMany({
-        where: { userId },
+        where: visible,
         orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
         take: 5,
         include: {
@@ -64,7 +72,7 @@ export class DashboardService {
       }),
       this.prisma.transaction.findMany({
         where: {
-          userId,
+          ...visible,
           status: {
             in: [TransactionStatus.PENDING, TransactionStatus.OVERDUE],
           },
@@ -83,12 +91,18 @@ export class DashboardService {
         _sum: { amount: true },
       }),
       this.prisma.category.findMany({
-        where: { OR: [{ userId }, { userId: null, isDefault: true }] },
+        where: {
+          OR: [
+            { userId },
+            { userId: null, isDefault: true },
+            { transactions: { some: visible } },
+          ],
+        },
         select: { id: true, name: true, color: true, icon: true },
       }),
       this.prisma.transaction.findMany({
         where: {
-          userId,
+          ...visible,
           status: TransactionStatus.PAID,
           type: { in: [TransactionType.INCOME, TransactionType.EXPENSE] },
           transactionDate: { gte: sixMonthsAgo, lt: end },
@@ -96,7 +110,8 @@ export class DashboardService {
         select: { type: true, amount: true, transactionDate: true },
       }),
       this.prisma.budget.findMany({
-        where: { userId, month: start },
+        // Budgets are personal, so they are only compared in the personal view.
+        where: { userId: view === 'mine' ? userId : { in: [] }, month: start },
         include: { category: { select: { name: true, color: true } } },
       }),
     ]);

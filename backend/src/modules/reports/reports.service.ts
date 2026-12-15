@@ -5,10 +5,17 @@ import {
   TransactionType,
 } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import {
+  readAccess,
+  transactionAccessWhere,
+  type ViewScope,
+} from '../../common/access/access.js';
 @Injectable()
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
-  async monthly(userId: string, month: Date) {
+  async monthly(userId: string, month: Date, view: ViewScope = 'mine') {
+    const access = await readAccess(this.prisma, userId, view);
+    const visible = { AND: [transactionAccessWhere(access)] };
     const start = new Date(
       Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1),
     );
@@ -21,7 +28,7 @@ export class ReportsService {
     const rows = await this.prisma.transaction.groupBy({
       by: ['type'],
       where: {
-        userId,
+        ...visible,
         status: TransactionStatus.PAID,
         transactionDate: { gte: previousStart, lt: end },
         type: { in: [TransactionType.INCOME, TransactionType.EXPENSE] },
@@ -30,7 +37,7 @@ export class ReportsService {
     });
     const currentRows = await this.prisma.transaction.findMany({
       where: {
-        userId,
+        ...visible,
         status: TransactionStatus.PAID,
         transactionDate: { gte: start, lt: end },
         type: { in: [TransactionType.INCOME, TransactionType.EXPENSE] },

@@ -27,6 +27,7 @@ function Navigation() {
       >
         <Stack.Screen name="index" />
         <Stack.Screen name="onboarding" />
+        <Stack.Screen name="join" />
         <Stack.Protected guard={!session && !demoMode}>
           <Stack.Screen name="(auth)" />
         </Stack.Protected>
@@ -36,8 +37,11 @@ function Navigation() {
             name="add"
             options={{ presentation: "modal", animation: "slide_from_bottom" }}
           />
+          <Stack.Screen
+            name="ai"
+            options={{ presentation: "modal", animation: "slide_from_bottom" }}
+          />
           <Stack.Screen name="notifications" />
-          <Stack.Screen name="premium" options={{ presentation: "modal" }} />
           <Stack.Screen name="settings/[section]" />
           <Stack.Screen name="transaction/[id]" />
         </Stack.Protected>

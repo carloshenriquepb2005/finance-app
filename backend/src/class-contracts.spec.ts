@@ -62,11 +62,6 @@ import { RecurringService } from './modules/recurring-transactions/recurring.ser
 import { ReportsController } from './modules/reports/reports.controller.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { ReportsService } from './modules/reports/reports.service.js';
-import { RtdnEnvelopeDto } from './modules/subscriptions/dto/rtdn.dto.js';
-import { VerifySubscriptionDto } from './modules/subscriptions/dto/verify-subscription.dto.js';
-import { GooglePlaySubscriptionService } from './modules/subscriptions/google-play-subscription.service.js';
-import { SubscriptionsController } from './modules/subscriptions/subscriptions.controller.js';
-import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module.js';
 import { CreateTransactionDto } from './modules/transactions/dto/create-transaction.dto.js';
 import { CreateTransferDto } from './modules/transactions/dto/create-transfer.dto.js';
 import { TransactionQueryDto } from './modules/transactions/dto/transaction-query.dto.js';
@@ -92,7 +87,6 @@ const modules = [
   ProfilesModule,
   RecurringModule,
   ReportsModule,
-  SubscriptionsModule,
   TransactionsModule,
 ];
 const controllers = [
@@ -108,7 +102,6 @@ const controllers = [
   ProfilesController,
   RecurringController,
   ReportsController,
-  SubscriptionsController,
   TransactionsController,
   TransfersController,
 ];
@@ -125,7 +118,6 @@ const services = [
   ProfilesService,
   RecurringService,
   ReportsService,
-  GooglePlaySubscriptionService,
   TransactionsService,
   TransfersService,
 ];
@@ -146,8 +138,6 @@ const dtos = [
   DeleteAccountDto,
   UpdateProfileDto,
   CreateRecurringDto,
-  RtdnEnvelopeDto,
-  VerifySubscriptionDto,
   CreateTransactionDto,
   CreateTransferDto,
   TransactionQueryDto,
@@ -194,7 +184,6 @@ describe('class contracts', () => {
       [ProfilesService, ['get', 'update', 'deleteAccount']],
       [RecurringService, ['list', 'create', 'generateOne']],
       [ReportsService, ['monthly']],
-      [GooglePlaySubscriptionService, ['verifyAndPersist', 'processRtdn']],
       [
         TransactionsService,
         ['list', 'get', 'create', 'update', 'remove', 'duplicate'],

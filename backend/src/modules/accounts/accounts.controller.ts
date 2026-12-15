@@ -1,4 +1,6 @@
+import { ScopeQueryDto } from '../../common/access/scope-query.dto.js';
 import {
+  Query,
   Body,
   Controller,
   Delete,
@@ -26,8 +28,11 @@ export class AccountsController {
 
   @Get()
   @ApiOperation({ summary: 'List authenticated user accounts' })
-  list(@CurrentUser() user: AuthenticatedUser) {
-    return this.service.list(user.id);
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ScopeQueryDto = {},
+  ) {
+    return this.service.list(user.id, query.scope ?? 'mine');
   }
 
   @Get(':id')

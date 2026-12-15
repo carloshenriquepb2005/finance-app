@@ -37,7 +37,12 @@ describe('user-scoped services', () => {
     await new TransactionsService(prisma as never).list(userId, {});
     await new ProfilesService(prisma as never, {} as never).get(userId);
     expect(prisma.account.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ userId }) }),
+      expect.objectContaining({
+        where: {
+          AND: [{ OR: [{ userId: { in: [userId] } }, { id: { in: [] } }] }],
+          active: true,
+        },
+      }),
     );
     expect(prisma.category.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -47,7 +52,12 @@ describe('user-scoped services', () => {
       }),
     );
     expect(prisma.creditCard.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId, active: true } }),
+      expect.objectContaining({
+        where: {
+          AND: [{ OR: [{ userId: { in: [userId] } }, { id: { in: [] } }] }],
+          active: true,
+        },
+      }),
     );
     expect(prisma.financialGoal.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ userId }) }),
@@ -56,7 +66,11 @@ describe('user-scoped services', () => {
       expect.objectContaining({ where: { userId } }),
     );
     expect(prisma.transaction.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ userId }) }),
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: [{ OR: [{ userId: { in: [userId] } }] }],
+        }),
+      }),
     );
     expect(prisma.profile.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: userId } }),

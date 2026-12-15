@@ -7,7 +7,10 @@ export type Transaction = {
   status?: "PAID" | "PENDING" | "CANCELLED";
   notes?: string | null;
   category?: { name: string; icon: string; color: string } | null;
-  account?: { name: string; color?: string };
+  account?: { name: string; color?: string } | null;
+  creditCard?: { name: string; color?: string } | null;
+  userId?: string;
+  user?: { id: string; name: string };
 };
 
 export type DashboardSummary = {

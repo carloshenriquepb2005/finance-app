@@ -17,9 +17,11 @@ import { api } from "../../src/services/api";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
 import { radius, spacing } from "../../src/theme/tokens";
-import type { Transaction } from "../../src/types/api";
+import type { Profile, Transaction } from "../../src/types/api";
 import { formatCurrency, parseCurrencyInput } from "../../src/utils/currency";
 import { goBackOr } from "../../src/utils/navigation";
+import { confirmAction } from "../../src/components/ui";
+import { formatDate } from "../../src/services/family";
 
 export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -32,6 +34,11 @@ export default function TransactionDetailScreen() {
     queryKey: ["transaction", id],
     enabled: Boolean(id),
     queryFn: () => api<Transaction>(`/transactions/${id}`),
+  });
+  const profile = useQuery({
+    queryKey: ["profile"],
+    enabled: !demoMode,
+    queryFn: () => api<Profile>("/profile"),
   });
   const refreshLists = async () => {
     await Promise.all([
@@ -94,16 +101,28 @@ export default function TransactionDetailScreen() {
     setEditing(true);
   };
   const error = update.error ?? duplicate.error ?? remove.error;
+  // Family members can read some of each other's rows; only the owner edits.
+  const own = Boolean(profile.data) && item.userId === profile.data?.id;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={styles.header}>
-        <Pressable onPress={() => goBackOr("/(tabs)/transactions")} accessibilityLabel="Voltar">
+        <Pressable
+          onPress={() => goBackOr("/(tabs)/transactions")}
+          accessibilityLabel="Voltar"
+        >
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </Pressable>
         <Text style={[styles.title, { color: colors.text }]}>Detalhes</Text>
-        <Pressable onPress={beginEdit} accessibilityLabel="Editar movimentação">
-          <Ionicons name="create-outline" size={24} color={colors.primary} />
-        </Pressable>
+        {own ? (
+          <Pressable
+            onPress={beginEdit}
+            accessibilityLabel="Editar movimentação"
+          >
+            <Ionicons name="create-outline" size={24} color={colors.primary} />
+          </Pressable>
+        ) : (
+          <View style={{ width: 24 }} />
+        )}
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <View
@@ -174,10 +193,8 @@ export default function TransactionDetailScreen() {
                 {formatCurrency(item.amount)}
               </Text>
               <Text style={{ color: colors.textMuted }}>
-                {new Date(
-                  `${item.transactionDate}T12:00:00`,
-                ).toLocaleDateString("pt-BR")}{" "}
-                · {item.status === "PENDING" ? "Pendente" : "Pago"}
+                {formatDate(item.transactionDate)} ·{" "}
+                {item.status === "PENDING" ? "Pendente" : "Pago"}
               </Text>
             </>
           )}
@@ -190,39 +207,35 @@ export default function TransactionDetailScreen() {
             {error.message}
           </Text>
         ) : null}
-        <Pressable
-          disabled={duplicate.isPending}
-          onPress={() => duplicate.mutate()}
-          style={[styles.wideButton, { borderColor: colors.border }]}
-        >
-          <Ionicons name="copy-outline" color={colors.primary} size={20} />
-          <Text style={{ color: colors.text, fontWeight: "700" }}>
-            Duplicar movimentação
-          </Text>
-        </Pressable>
-        <Pressable
-          disabled={remove.isPending}
-          onPress={() =>
-            Alert.alert(
-              "Excluir movimentação?",
-              "O saldo da conta será recalculado.",
-              [
-                { text: "Cancelar", style: "cancel" },
-                {
-                  text: "Excluir",
-                  style: "destructive",
-                  onPress: () => remove.mutate(),
-                },
-              ],
-            )
-          }
-          style={[styles.wideButton, { borderColor: colors.danger }]}
-        >
-          <Ionicons name="trash-outline" color={colors.danger} size={20} />
-          <Text style={{ color: colors.danger, fontWeight: "700" }}>
-            Excluir
-          </Text>
-        </Pressable>
+        {own ? (
+          <>
+            <Pressable
+              disabled={duplicate.isPending}
+              onPress={() => duplicate.mutate()}
+              style={[styles.wideButton, { borderColor: colors.border }]}
+            >
+              <Ionicons name="copy-outline" color={colors.primary} size={20} />
+              <Text style={{ color: colors.text, fontWeight: "700" }}>
+                Duplicar movimentação
+              </Text>
+            </Pressable>
+            <Pressable
+              disabled={remove.isPending}
+              onPress={() =>
+                confirmAction(
+                  "Excluir movimentação? O saldo da conta será recalculado.",
+                  () => remove.mutate(),
+                )
+              }
+              style={[styles.wideButton, { borderColor: colors.danger }]}
+            >
+              <Ionicons name="trash-outline" color={colors.danger} size={20} />
+              <Text style={{ color: colors.danger, fontWeight: "700" }}>
+                Excluir
+              </Text>
+            </Pressable>
+          </>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
