@@ -47,11 +47,6 @@ const labels: {
     body: "Avisos ao atingir os limites definidos.",
   },
   { key: "goals", title: "Metas", body: "Marcos e lembretes de contribuição." },
-  {
-    key: "subscriptions",
-    title: "Assinatura",
-    body: "Mudanças importantes no Finora Premium.",
-  },
 ];
 
 export default function NotificationsScreen() {

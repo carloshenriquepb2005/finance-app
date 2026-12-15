@@ -4,7 +4,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
-import { PlanLimits } from '../../common/constants/plan-limits.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
 import type { UpdateAccountDto } from './dto/update-account.dto.js';
@@ -29,22 +28,14 @@ export class AccountsService {
   }
 
   async create(userId: string, dto: CreateAccountDto) {
-    const [profile, accountCount] = await Promise.all([
-      this.prisma.profile.findUnique({
-        where: { id: userId },
-        select: { plan: true },
-      }),
-      this.prisma.account.count({ where: { userId, active: true } }),
-    ]);
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
     if (!profile)
       throw new NotFoundException(
         'Perfil não encontrado. Confirme seu e-mail e entre novamente.',
       );
-    if (accountCount >= PlanLimits[profile.plan].accounts) {
-      throw new BadRequestException(
-        'Você atingiu o limite de contas do plano atual.',
-      );
-    }
     const initialBalance = new Prisma.Decimal(dto.initialBalance);
     return this.prisma.$transaction(async (tx) => {
       const account = await tx.account.create({

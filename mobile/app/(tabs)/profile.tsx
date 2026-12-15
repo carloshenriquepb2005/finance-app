@@ -80,26 +80,9 @@ export default function ProfileScreen() {
               {profile.data?.email ?? "Carregando dados…"}
             </Text>
           </View>
-          <View style={[styles.plan, { backgroundColor: colors.primarySoft }]}>
-            <Text
-              style={{ color: colors.primary, fontWeight: "800", fontSize: 11 }}
-            >
-              {profile.data?.plan ?? "FREE"}
-            </Text>
-          </View>
+          
         </View>
-        <Pressable
-          onPress={() => router.push("/premium")}
-          style={[styles.premium, { backgroundColor: colors.primary }]}
-        >
-          <View>
-            <Text style={styles.premiumTitle}>Conheça o Finora Premium</Text>
-            <Text style={styles.premiumBody}>
-              Relatórios, metas e contas sem limites.
-            </Text>
-          </View>
-          <Ionicons name="arrow-forward-circle" size={30} color="#FFF" />
-        </Pressable>
+        
         <Text style={[styles.section, { color: colors.textMuted }]}>
           APARÊNCIA
         </Text>

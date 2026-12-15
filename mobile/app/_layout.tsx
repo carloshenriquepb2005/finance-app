@@ -37,7 +37,6 @@ function Navigation() {
             options={{ presentation: "modal", animation: "slide_from_bottom" }}
           />
           <Stack.Screen name="notifications" />
-          <Stack.Screen name="premium" options={{ presentation: "modal" }} />
           <Stack.Screen name="settings/[section]" />
           <Stack.Screen name="transaction/[id]" />
         </Stack.Protected>

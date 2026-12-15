@@ -9,7 +9,6 @@ import {
   TransactionStatus,
   TransactionType,
 } from '../../generated/prisma/enums.js';
-import { PlanLimits } from '../../common/constants/plan-limits.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CreateBudgetDto, UpdateBudgetDto } from './budgets.dto.js';
 
@@ -71,12 +70,11 @@ export class BudgetsService {
     });
   }
   async create(userId: string, dto: CreateBudgetDto) {
-    const [profile, count, category] = await Promise.all([
+    const [profile, category] = await Promise.all([
       this.prisma.profile.findUnique({
         where: { id: userId },
-        select: { plan: true },
+        select: { id: true },
       }),
-      this.prisma.budget.count({ where: { userId, month: dto.month } }),
       this.prisma.category.findFirst({
         where: {
           id: dto.categoryId,
@@ -87,8 +85,6 @@ export class BudgetsService {
     ]);
     if (!profile || !category)
       throw new BadRequestException('Perfil ou categoria de despesa inválida.');
-    if (count >= PlanLimits[profile.plan].budgets)
-      throw new BadRequestException('Limite de orçamentos do plano atingido.');
     const month = new Date(
       Date.UTC(dto.month.getUTCFullYear(), dto.month.getUTCMonth(), 1),
     );

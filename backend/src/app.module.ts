@@ -10,7 +10,6 @@ import { CategoriesModule } from './modules/categories/categories.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { TransactionsModule } from './modules/transactions/transactions.module.js';
-import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module.js';
 import { BudgetsModule } from './modules/budgets/budgets.module.js';
 import { GoalsModule } from './modules/goals/goals.module.js';
 import { CreditCardsModule } from './modules/credit-cards/credit-cards.module.js';
@@ -39,7 +38,6 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     CategoriesModule,
     TransactionsModule,
     DashboardModule,
-    SubscriptionsModule,
     BudgetsModule,
     GoalsModule,
     CreditCardsModule,

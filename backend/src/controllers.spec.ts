@@ -1,7 +1,4 @@
-import {
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { AccountsController } from './modules/accounts/accounts.controller.js';
 import { BudgetsController } from './modules/budgets/budgets.controller.js';
 import { CategoriesController } from './modules/categories/categories.controller.js';
@@ -14,7 +11,6 @@ import { NotificationsController } from './modules/notifications/notifications.c
 import { ProfilesController } from './modules/profiles/profiles.controller.js';
 import { RecurringController } from './modules/recurring-transactions/recurring.controller.js';
 import { ReportsController } from './modules/reports/reports.controller.js';
-import { SubscriptionsController } from './modules/subscriptions/subscriptions.controller.js';
 import { TransactionsController } from './modules/transactions/transactions.controller.js';
 import { TransfersController } from './modules/transactions/transfers.controller.js';
 
@@ -128,26 +124,5 @@ describe('controllers', () => {
     await expect(unhealthy.check()).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
-  });
-
-  it('verifies the RTDN channel before processing a notification', async () => {
-    const service = {
-      processRtdn: jest.fn().mockResolvedValue({ accepted: true }),
-    };
-    const config = { get: jest.fn().mockReturnValue('secret') };
-    const controller = new SubscriptionsController(
-      service as never,
-      config as never,
-    );
-    expect(() =>
-      controller.rtdn('wrong', { message: { data: '' } } as never),
-    ).toThrow(UnauthorizedException);
-    const data = Buffer.from(
-      JSON.stringify({ subscriptionNotification: { purchaseToken: 'token' } }),
-    ).toString('base64');
-    await expect(
-      controller.rtdn('secret', { message: { data } } as never),
-    ).resolves.toEqual({ accepted: true });
-    expect(service.processRtdn).toHaveBeenCalledWith('token');
   });
 });

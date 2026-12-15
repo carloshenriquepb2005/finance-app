@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   BadRequestException,
   Injectable,
   NotFoundException,
@@ -10,7 +11,6 @@ import {
   TransactionType,
   TransferDirection,
 } from '../../generated/prisma/enums.js';
-import { PlanLimits } from '../../common/constants/plan-limits.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type {
   CreateCreditCardDto,
@@ -47,16 +47,11 @@ export class CreditCardsService {
     });
   }
   async create(userId: string, dto: CreateCreditCardDto) {
-    const [profile, count] = await Promise.all([
-      this.prisma.profile.findUnique({
-        where: { id: userId },
-        select: { plan: true },
-      }),
-      this.prisma.creditCard.count({ where: { userId, active: true } }),
-    ]);
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
     if (!profile) throw new NotFoundException('Perfil não encontrado.');
-    if (count >= PlanLimits[profile.plan].creditCards)
-      throw new BadRequestException('Limite de cartões do plano atingido.');
     return this.prisma.creditCard.create({
       data: { userId, ...dto, limit: new Prisma.Decimal(dto.limit) },
     });
@@ -173,9 +168,29 @@ export class CreditCardsService {
     if (!invoice || !account)
       throw new NotFoundException('Fatura ou conta não encontrada.');
     return this.prisma.$transaction(async (tx) => {
+      // The conditional update is the lock: only one concurrent request can
+      // move the invoice to PAID, and only that one debits the account.
+      const claimed = await tx.creditCardInvoice.updateMany({
+        where: {
+          id: invoice.id,
+          status: {
+            in: [
+              InvoiceStatus.OPEN,
+              InvoiceStatus.CLOSED,
+              InvoiceStatus.OVERDUE,
+            ],
+          },
+        },
+        data: { status: InvoiceStatus.PAID, paidAt: new Date() },
+      });
+      if (claimed.count !== 1)
+        throw new ConflictException('Esta fatura já foi paga.');
+      const paid = await tx.creditCardInvoice.findUniqueOrThrow({
+        where: { id: invoice.id },
+      });
       await tx.account.update({
         where: { id: account.id },
-        data: { currentBalance: { decrement: invoice.total } },
+        data: { currentBalance: { decrement: paid.total } },
       });
       await tx.transaction.create({
         data: {
@@ -183,16 +198,12 @@ export class CreditCardsService {
           accountId: account.id,
           type: TransactionType.TRANSFER,
           transferDirection: TransferDirection.DEBIT,
-          amount: invoice.total,
+          amount: paid.total,
           description: 'Pagamento de fatura',
           transactionDate: new Date(),
           paidAt: new Date(),
           status: TransactionStatus.PAID,
         },
-      });
-      const paid = await tx.creditCardInvoice.update({
-        where: { id: invoice.id },
-        data: { status: InvoiceStatus.PAID, paidAt: new Date() },
       });
       await tx.auditEvent.create({
         data: {

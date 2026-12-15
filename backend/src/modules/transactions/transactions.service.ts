@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,7 +10,6 @@ import {
   TransactionStatus,
   TransactionType,
 } from '../../generated/prisma/enums.js';
-import { PlanLimits } from '../../common/constants/plan-limits.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import type { TransactionQueryDto } from './dto/transaction-query.dto.js';
@@ -72,7 +72,6 @@ export class TransactionsService {
       dto.categoryId,
       dto.type,
     );
-    await this.assertMonthlyLimit(userId, dto.transactionDate);
 
     return this.prisma.$transaction(async (tx) => {
       const transaction = await tx.transaction.create({
@@ -126,6 +125,13 @@ export class TransactionsService {
     await this.assertReferences(userId, accountId, categoryId, type);
 
     return this.prisma.$transaction(async (tx) => {
+      // Matches only if nobody changed the balance-relevant fields since we
+      // read them; otherwise the reversal below would use stale values.
+      const claimed = await tx.transaction.updateMany({
+        where: this.unchanged(existing),
+        data: { updatedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw this.staleError();
       const oldEffect = moneyEffect(
         existing.type,
         existing.status,
@@ -179,6 +185,10 @@ export class TransactionsService {
       throw new BadRequestException('Movimentação sem conta associada.');
     const accountId = existing.accountId;
     return this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.transaction.deleteMany({
+        where: this.unchanged(existing),
+      });
+      if (deleted.count !== 1) throw this.staleError();
       const effect = moneyEffect(
         existing.type,
         existing.status,
@@ -189,7 +199,6 @@ export class TransactionsService {
           where: { id: accountId },
           data: { currentBalance: { decrement: effect } },
         });
-      await tx.transaction.delete({ where: { id } });
       await tx.auditEvent.create({
         data: {
           userId,
@@ -260,22 +269,27 @@ export class TransactionsService {
       throw new BadRequestException('Use o endpoint de transferências.');
   }
 
-  private async assertMonthlyLimit(userId: string, date: Date) {
-    const profile = await this.prisma.profile.findUnique({
-      where: { id: userId },
-      select: { plan: true },
-    });
-    if (!profile) throw new NotFoundException('Perfil não encontrado.');
-    const start = new Date(
-      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1),
+  private unchanged(existing: {
+    id: string;
+    userId: string;
+    accountId: string | null;
+    type: TransactionType;
+    status: TransactionStatus;
+    amount: Prisma.Decimal;
+  }): Prisma.TransactionWhereInput {
+    return {
+      id: existing.id,
+      userId: existing.userId,
+      accountId: existing.accountId,
+      type: existing.type,
+      status: existing.status,
+      amount: existing.amount,
+    };
+  }
+
+  private staleError() {
+    return new ConflictException(
+      'Esta movimentação foi alterada agora há pouco. Atualize e tente de novo.',
     );
-    const end = new Date(
-      Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1),
-    );
-    const count = await this.prisma.transaction.count({
-      where: { userId, transactionDate: { gte: start, lt: end } },
-    });
-    if (count >= PlanLimits[profile.plan].monthlyTransactions)
-      throw new BadRequestException('Limite mensal de movimentações atingido.');
   }
 }

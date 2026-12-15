@@ -1,11 +1,6 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { GoalStatus } from '../../generated/prisma/enums.js';
-import { PlanLimits } from '../../common/constants/plan-limits.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { ContributeGoalDto, CreateGoalDto } from './goals.dto.js';
 @Injectable()
@@ -19,18 +14,11 @@ export class GoalsService {
     });
   }
   async create(userId: string, dto: CreateGoalDto) {
-    const [profile, count] = await Promise.all([
-      this.prisma.profile.findUnique({
-        where: { id: userId },
-        select: { plan: true },
-      }),
-      this.prisma.financialGoal.count({
-        where: { userId, status: GoalStatus.ACTIVE },
-      }),
-    ]);
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
     if (!profile) throw new NotFoundException('Perfil não encontrado.');
-    if (count >= PlanLimits[profile.plan].goals)
-      throw new BadRequestException('Limite de metas do plano atingido.');
     return this.prisma.financialGoal.create({
       data: {
         userId,

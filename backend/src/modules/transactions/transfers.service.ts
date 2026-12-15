@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
@@ -99,6 +103,11 @@ export class TransfersService {
     const debitAccountId = debit.accountId;
     const creditAccountId = credit.accountId;
     return this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.transaction.deleteMany({
+        where: { userId, transferGroupId },
+      });
+      if (deleted.count !== 2)
+        throw new ConflictException('Esta transferência já foi excluída.');
       await tx.account.update({
         where: { id: debitAccountId },
         data: { currentBalance: { increment: debit.amount } },
@@ -107,7 +116,6 @@ export class TransfersService {
         where: { id: creditAccountId },
         data: { currentBalance: { decrement: credit.amount } },
       });
-      await tx.transaction.deleteMany({ where: { userId, transferGroupId } });
       await tx.auditEvent.create({
         data: {
           userId,

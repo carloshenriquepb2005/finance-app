@@ -19,7 +19,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-notifications",
       { color: "#5B5CE2", defaultChannel: "financial-reminders" },
     ],
-    "expo-iap",
   ],
   experiments: { typedRoutes: true },
   android: {
