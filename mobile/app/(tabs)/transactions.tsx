@@ -1,41 +1,264 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
+import { useEffect, useState } from "react";
 import {
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ErrorState, LoadingState } from "../../src/components/screen-state";
 import { SurfaceCard } from "../../src/components/surface-card";
+import { Button, Chips, type Option } from "../../src/components/ui";
 import { demoDashboard } from "../../src/constants/demo";
+import { copy } from "../../src/i18n/family";
 import { api } from "../../src/services/api";
+import {
+  formatDate,
+  useAccounts,
+  useCards,
+  useCategories,
+  useFamily,
+  type Scope,
+} from "../../src/services/family";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
-import { radius, spacing } from "../../src/theme/tokens";
+import { layout, radius, spacing } from "../../src/theme/tokens";
 import type { Transaction } from "../../src/types/api";
 import { formatCurrency } from "../../src/utils/currency";
 
-const filters = ["Todos", "Despesas", "Receitas"] as const;
+const t = copy.filters;
+type Page = { items: Transaction[]; nextCursor?: string | null };
+type Filters = Partial<
+  Record<
+    "ownerId" | "creditCardId" | "accountId" | "categoryId" | "type" | "status",
+    string
+  >
+>;
+
+function monthLabel(month: Date) {
+  return month.toLocaleDateString("pt-BR", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function useDebounced(value: string) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), 350);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return debounced;
+}
+
 export default function TransactionsScreen() {
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const desktop = width >= layout.desktopBreakpoint;
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<(typeof filters)[number]>("Todos");
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [status, setStatus] = useState<"ALL" | "PAID" | "PENDING">("ALL");
-  const query = useQuery({
-    queryKey: ["transactions"],
-    queryFn: () =>
+  const [scope, setScope] = useState<Scope>("mine");
+  const [filters, setFilters] = useState<Filters>({});
+  const [month, setMonth] = useState<Date | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
+  const family = useFamily();
+  const accounts = useAccounts(scope);
+  const cards = useCards(scope);
+  const categories = useCategories();
+
+  const params = new URLSearchParams({ scope });
+  for (const [key, value] of Object.entries(filters))
+    if (value) params.set(key, value);
+  const term = useDebounced(search.trim());
+  if (term) params.set("search", term);
+  if (month) {
+    const last = new Date(
+      Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0),
+    );
+    params.set("from", month.toISOString().slice(0, 10));
+    params.set("to", last.toISOString().slice(0, 10));
+  }
+  const key = params.toString();
+  const query = useInfiniteQuery({
+    queryKey: ["transactions", key],
+    initialPageParam: null as string | null,
+    getNextPageParam: (page: Page) => page.nextCursor ?? undefined,
+    queryFn: ({ pageParam }): Promise<Page> =>
       demoMode
         ? Promise.resolve({ items: demoDashboard.recentTransactions })
-        : api<{ items: Transaction[] }>("/transactions"),
+        : api<Page>(
+            `/transactions?${key}${pageParam ? `&cursor=${pageParam}` : ""}`,
+          ),
   });
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+
+  const toggle = (field: keyof Filters) => (value: string) =>
+    setFilters((current) => ({
+      ...current,
+      [field]: current[field] === value ? undefined : value,
+    }));
+  const shift = (delta: number) =>
+    setMonth((current) => {
+      const base = current ?? new Date();
+      return new Date(
+        Date.UTC(
+          base.getUTCFullYear(),
+          base.getUTCMonth() + (current ? delta : 0),
+          1,
+        ),
+      );
+    });
+  const groups: { field: keyof Filters; label: string; options: Option[] }[] = [
+    ...(scope === "family" && family.data?.family
+      ? [
+          {
+            field: "ownerId" as const,
+            label: t.person,
+            options: family.data.family.members.map((member) => ({
+              value: member.userId,
+              label: member.name,
+            })),
+          },
+        ]
+      : []),
+    {
+      field: "creditCardId",
+      label: t.card,
+      options: (cards.data ?? []).map((i) => ({ value: i.id, label: i.name })),
+    },
+    {
+      field: "accountId",
+      label: t.account,
+      options: (accounts.data ?? []).map((i) => ({
+        value: i.id,
+        label: i.name,
+      })),
+    },
+    {
+      field: "categoryId",
+      label: t.category,
+      options: (categories.data ?? []).map((i) => ({
+        value: i.id,
+        label: i.name,
+      })),
+    },
+    {
+      field: "type",
+      label: t.type,
+      options: [
+        { value: "EXPENSE", label: t.expenses },
+        { value: "INCOME", label: t.incomes },
+      ],
+    },
+    {
+      field: "status",
+      label: t.status,
+      options: [
+        { value: "PAID", label: t.paid },
+        { value: "PENDING", label: t.pending },
+      ],
+    },
+  ];
+
+  const open = (id: string) =>
+    router.push({ pathname: "/transaction/[id]", params: { id } });
+  const amountOf = (item: Transaction) =>
+    `${item.type === "INCOME" ? "+" : "-"} ${formatCurrency(item.amount)}`;
+  const sourceOf = (item: Transaction) =>
+    item.creditCard?.name ?? item.account?.name ?? "";
+
+  const header = (
+    <View style={{ gap: spacing.md, paddingBottom: spacing.md }}>
+      <View style={styles.header}>
+        <Text style={[styles.title, { color: colors.text }]}>{t.title}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t.show}
+          onPress={() => setShowFilters((value) => !value)}
+          style={[
+            styles.filterIcon,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Ionicons name="options-outline" size={21} color={colors.text} />
+        </Pressable>
+      </View>
+      {family.data?.family ? (
+        <Chips
+          options={[
+            { value: "mine", label: copy.common.mine },
+            { value: "family", label: copy.common.family },
+          ]}
+          selected={[scope]}
+          onToggle={(value) => {
+            setScope(value as Scope);
+            setFilters({});
+          }}
+        />
+      ) : null}
+      <View
+        style={[
+          styles.search,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        <Ionicons name="search-outline" size={20} color={colors.textMuted} />
+        <TextInput
+          accessibilityLabel={t.search}
+          value={search}
+          onChangeText={setSearch}
+          placeholder={t.search}
+          placeholderTextColor={colors.textMuted}
+          style={{ flex: 1, color: colors.text, fontSize: 15 }}
+        />
+      </View>
+      <View style={styles.month}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t.previousMonth}
+          onPress={() => shift(-1)}
+          hitSlop={spacing.sm}
+        >
+          <Ionicons name="chevron-back" size={20} color={colors.primary} />
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => setMonth(null)}>
+          <Text style={[styles.monthLabel, { color: colors.text }]}>
+            {month ? monthLabel(month) : t.allMonths}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t.nextMonth}
+          onPress={() => shift(1)}
+          hitSlop={spacing.sm}
+        >
+          <Ionicons name="chevron-forward" size={20} color={colors.primary} />
+        </Pressable>
+      </View>
+      {showFilters || desktop
+        ? groups
+            .filter((group) => group.options.length)
+            .map((group) => (
+              <Chips
+                key={group.field}
+                label={group.label}
+                options={group.options}
+                selected={[filters[group.field]]}
+                onToggle={toggle(group.field)}
+              />
+            ))
+        : null}
+    </View>
+  );
+
   if (query.isLoading) return <LoadingState />;
   if (query.isError)
     return (
@@ -46,114 +269,94 @@ export default function TransactionsScreen() {
         />
       </SafeAreaView>
     );
-  const items = (query.data?.items ?? []).filter(
-    (item) =>
-      item.description.toLowerCase().includes(search.toLowerCase()) &&
-      (status === "ALL" || item.status === status) &&
-      (filter === "Todos" ||
-        (filter === "Despesas"
-          ? item.type === "EXPENSE"
-          : item.type === "INCOME")),
+
+  const empty = (
+    <View style={styles.empty}>
+      <Ionicons name="receipt-outline" size={40} color={colors.textMuted} />
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>
+        {t.emptyTitle}
+      </Text>
+      <Text style={{ color: colors.textMuted, textAlign: "center" }}>
+        {t.emptyBody}
+      </Text>
+    </View>
   );
+  const more = query.hasNextPage ? (
+    <View style={{ paddingTop: spacing.md }}>
+      <Button
+        label={copy.common.loadMore}
+        variant="soft"
+        disabled={query.isFetchingNextPage}
+        onPress={() => void query.fetchNextPage()}
+      />
+    </View>
+  ) : null;
+
+  if (desktop) {
+    const cell = (text: string, flex: number, strong = false) => (
+      <Text
+        numberOfLines={1}
+        style={{
+          flex,
+          color: strong ? colors.text : colors.textMuted,
+          fontWeight: strong ? "700" : "400",
+          fontSize: 13,
+        }}
+      >
+        {text}
+      </Text>
+    );
+    return (
+      <SafeAreaView
+        edges={["top"]}
+        style={{ flex: 1, backgroundColor: colors.background }}
+      >
+        <ScrollView contentContainerStyle={styles.desktop}>
+          {header}
+          {items.length ? (
+            <SurfaceCard style={{ padding: 0 }}>
+              <View style={[styles.row, { borderBottomColor: colors.border }]}>
+                {cell(t.columns.date, 1)}
+                {cell(t.columns.description, 3)}
+                {cell(t.columns.person, 2)}
+                {cell(t.columns.category, 2)}
+                {cell(t.columns.source, 2)}
+                {cell(t.columns.amount, 1.5)}
+              </View>
+              {items.map((item) => (
+                <Pressable
+                  key={item.id}
+                  onPress={() => open(item.id)}
+                  style={[styles.row, { borderBottomColor: colors.border }]}
+                >
+                  {cell(formatDate(item.transactionDate), 1)}
+                  {cell(item.description, 3, true)}
+                  {cell(item.user?.name ?? "", 2)}
+                  {cell(item.category?.name ?? "", 2)}
+                  {cell(sourceOf(item), 2)}
+                  {cell(amountOf(item), 1.5, true)}
+                </Pressable>
+              ))}
+            </SurfaceCard>
+          ) : (
+            empty
+          )}
+          {more}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView
       edges={["top"]}
       style={{ flex: 1, backgroundColor: colors.background }}
     >
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.text }]}>
-          Movimentações
-        </Text>
-        <Pressable
-          accessibilityLabel="Filtros avançados"
-          onPress={() => setShowAdvanced((value) => !value)}
-          style={[
-            styles.filterIcon,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Ionicons name="options-outline" size={21} color={colors.text} />
-        </Pressable>
-      </View>
-      <View
-        style={[
-          styles.search,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-        ]}
-      >
-        <Ionicons name="search-outline" size={20} color={colors.textMuted} />
-        <TextInput
-          accessibilityLabel="Pesquisar movimentações"
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Uber, mercado, salário…"
-          placeholderTextColor={colors.textMuted}
-          style={{ flex: 1, color: colors.text, fontSize: 15 }}
-        />
-      </View>
-      <View style={styles.filters}>
-        {filters.map((value) => (
-          <Pressable
-            key={value}
-            onPress={() => setFilter(value)}
-            style={[
-              styles.chip,
-              {
-                backgroundColor:
-                  filter === value ? colors.primary : colors.surface,
-                borderColor: filter === value ? colors.primary : colors.border,
-              },
-            ]}
-          >
-            <Text
-              style={{
-                color: filter === value ? "#FFF" : colors.textMuted,
-                fontWeight: "700",
-                fontSize: 12,
-              }}
-            >
-              {value}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      {showAdvanced ? (
-        <View style={styles.advancedFilters}>
-          {(["ALL", "PAID", "PENDING"] as const).map((value) => (
-            <Pressable
-              key={value}
-              onPress={() => setStatus(value)}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor:
-                    status === value ? colors.primarySoft : colors.surface,
-                  borderColor:
-                    status === value ? colors.primary : colors.border,
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  color: status === value ? colors.primary : colors.textMuted,
-                  fontWeight: "700",
-                  fontSize: 12,
-                }}
-              >
-                {value === "ALL"
-                  ? "Todos os status"
-                  : value === "PAID"
-                    ? "Pagos"
-                    : "Pendentes"}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
       <FlatList
         data={items}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={query.isRefetching}
@@ -161,31 +364,12 @@ export default function TransactionsScreen() {
             tintColor={colors.primary}
           />
         }
+        ListHeaderComponent={header}
+        ListFooterComponent={more}
         ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Ionicons
-              name="receipt-outline"
-              size={40}
-              color={colors.textMuted}
-            />
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              Nenhuma movimentação
-            </Text>
-            <Text style={{ color: colors.textMuted, textAlign: "center" }}>
-              Ajuste os filtros ou adicione sua primeira movimentação.
-            </Text>
-          </View>
-        }
+        ListEmptyComponent={empty}
         renderItem={({ item }) => (
-          <Pressable
-            onPress={() =>
-              router.push({
-                pathname: "/transaction/[id]",
-                params: { id: item.id },
-              })
-            }
-          >
+          <Pressable onPress={() => open(item.id)}>
             <SurfaceCard style={styles.item}>
               <View
                 style={[
@@ -208,17 +392,15 @@ export default function TransactionsScreen() {
                 <Text style={[styles.itemTitle, { color: colors.text }]}>
                   {item.description}
                 </Text>
-                <Text
-                  style={{
-                    color: colors.textMuted,
-                    fontSize: 12,
-                    marginTop: 4,
-                  }}
-                >
-                  {item.category?.name} ·{" "}
-                  {new Date(
-                    `${item.transactionDate}T12:00:00`,
-                  ).toLocaleDateString("pt-BR")}
+                <Text style={[styles.itemMeta, { color: colors.textMuted }]}>
+                  {[
+                    formatDate(item.transactionDate),
+                    scope === "family" ? item.user?.name : null,
+                    item.category?.name,
+                    sourceOf(item),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </Text>
               </View>
               <Text
@@ -227,8 +409,7 @@ export default function TransactionsScreen() {
                   fontWeight: "800",
                 }}
               >
-                {item.type === "INCOME" ? "+" : "-"}{" "}
-                {formatCurrency(item.amount)}
+                {amountOf(item)}
               </Text>
             </SurfaceCard>
           </Pressable>
@@ -237,9 +418,9 @@ export default function TransactionsScreen() {
     </SafeAreaView>
   );
 }
+
 const styles = StyleSheet.create({
   header: {
-    paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -258,33 +439,32 @@ const styles = StyleSheet.create({
     height: 50,
     borderRadius: radius.lg,
     borderWidth: 1,
-    margin: spacing.lg,
-    marginBottom: spacing.md,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: spacing.md,
     gap: spacing.sm,
   },
-  filters: {
+  month: {
     flexDirection: "row",
-    paddingHorizontal: spacing.lg,
-    gap: spacing.xs,
-    marginBottom: spacing.md,
+    alignItems: "center",
+    justifyContent: "space-between",
   },
-  advancedFilters: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    paddingHorizontal: spacing.lg,
-    gap: spacing.xs,
-    marginBottom: spacing.md,
-  },
-  chip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 9,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
+  monthLabel: { fontWeight: "700", textTransform: "capitalize" },
   list: { padding: spacing.lg, paddingTop: 0, flexGrow: 1 },
+  desktop: {
+    padding: spacing.lg,
+    paddingTop: 0,
+    width: "100%",
+    maxWidth: layout.contentMaxWidth,
+    alignSelf: "center",
+  },
+  row: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+  },
   item: {
     flexDirection: "row",
     alignItems: "center",
@@ -299,9 +479,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   itemTitle: { fontWeight: "700", fontSize: 14 },
+  itemMeta: { fontSize: 12, marginTop: spacing.xxs },
   empty: {
     flex: 1,
-    minHeight: 360,
+    minHeight: 280,
     alignItems: "center",
     justifyContent: "center",
     padding: spacing.xl,

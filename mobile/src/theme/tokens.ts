@@ -9,10 +9,17 @@ export const spacing = {
   xxxl: 40,
   huge: 48,
 } as const;
+export const layout = {
+  desktopBreakpoint: 1024,
+  contentMaxWidth: 1100,
+  formMaxWidth: 640,
+  sidebarWidth: 232,
+} as const;
 export const radius = { sm: 8, md: 12, lg: 16, xl: 20, pill: 999 } as const;
 
 export const lightColors = {
   primary: "#5B5CE2",
+  onPrimary: "#FFFFFF",
   primarySoft: "#EEEEFF",
   success: "#16A36A",
   successSoft: "#E7F7F0",
@@ -29,6 +36,7 @@ export const lightColors = {
 
 export const darkColors = {
   primary: "#8B8CF6",
+  onPrimary: "#FFFFFF",
   primarySoft: "#29294A",
   success: "#43C992",
   successSoft: "#173A2C",

@@ -17,9 +17,12 @@ import { SurfaceCard } from "../../src/components/surface-card";
 import { demoDashboard, demoProfile } from "../../src/constants/demo";
 import { ptBR } from "../../src/i18n/pt-BR";
 import { api } from "../../src/services/api";
+import { Chips } from "../../src/components/ui";
+import { copy } from "../../src/i18n/family";
+import { useFamily, type Scope } from "../../src/services/family";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
-import { radius, spacing } from "../../src/theme/tokens";
+import { layout, radius, spacing } from "../../src/theme/tokens";
 import type {
   DashboardSummary,
   Profile,
@@ -86,17 +89,19 @@ export default function HomeScreen() {
   const { colors } = useTheme();
   const [hidden, setHidden] = useState(false);
   const [period, setPeriod] = useState<3 | 6 | 12>(6);
+  const [scope, setScope] = useState<Scope>("mine");
+  const family = useFamily();
   useEffect(() => {
     void AsyncStorage.getItem("finora.hideValues").then((value) =>
       setHidden(value === "true"),
     );
   }, []);
   const dashboard = useQuery({
-    queryKey: ["dashboard"],
+    queryKey: ["dashboard", scope],
     queryFn: () =>
       demoMode
         ? Promise.resolve(demoDashboard)
-        : api<DashboardSummary>("/dashboard/summary"),
+        : api<DashboardSummary>(`/dashboard/summary?scope=${scope}`),
   });
   const profile = useQuery({
     queryKey: ["profile"],
@@ -172,6 +177,16 @@ export default function HomeScreen() {
             <View style={[styles.badge, { backgroundColor: colors.danger }]} />
           </Pressable>
         </View>
+        {family.data?.family ? (
+          <Chips
+            options={[
+              { value: "mine", label: copy.common.mine },
+              { value: "family", label: copy.common.family },
+            ]}
+            selected={[scope]}
+            onToggle={(value) => setScope(value as Scope)}
+          />
+        ) : null}
         <View style={[styles.hero, { backgroundColor: colors.primary }]}>
           <View style={styles.heroGlow} />
           <View style={styles.balanceLabel}>
@@ -379,6 +394,9 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   content: {
+    width: "100%",
+    maxWidth: layout.contentMaxWidth,
+    alignSelf: "center",
     padding: spacing.lg,
     paddingBottom: spacing.huge,
     gap: spacing.md,
