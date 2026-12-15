@@ -16,6 +16,7 @@ import { CreditCardsModule } from './modules/credit-cards/credit-cards.module.js
 import { RecurringModule } from './modules/recurring-transactions/recurring.module.js';
 import { ProfilesModule } from './modules/profiles/profiles.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
+import { FamiliesModule } from './modules/families/families.module.js';
 import { ExportsModule } from './modules/exports/exports.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 
@@ -46,6 +47,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     ReportsModule,
     ExportsModule,
     NotificationsModule,
+    FamiliesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

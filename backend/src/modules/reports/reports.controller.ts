@@ -5,8 +5,9 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/auth/current-user.decorator.js';
 import { SupabaseAuthGuard } from '../../common/auth/supabase-auth.guard.js';
 import type { AuthenticatedUser } from '../../common/auth/authenticated-user.js';
+import { ScopeQueryDto } from '../../common/access/scope-query.dto.js';
 import { ReportsService } from './reports.service.js';
-class MonthQuery {
+class MonthQuery extends ScopeQueryDto {
   @Type(() => Date) @IsDate() month!: Date;
 }
 @ApiTags('reports')
@@ -19,6 +20,6 @@ export class ReportsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: MonthQuery,
   ) {
-    return this.service.monthly(user.id, query.month);
+    return this.service.monthly(user.id, query.month, query.scope ?? 'mine');
   }
 }

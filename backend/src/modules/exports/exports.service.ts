@@ -1,8 +1,15 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../../database/prisma.service.js';
+import {
+  readAccess,
+  transactionAccessWhere,
+  type ViewScope,
+} from '../../common/access/access.js';
 function csvCell(value: string) {
-  return `"${value.replace(/"/g, '""')}"`;
+  // Names and descriptions may come from other members: block spreadsheet formulas.
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 @Injectable()
 export class ExportsService {
@@ -15,11 +22,13 @@ export class ExportsService {
     if (!profile) throw new NotFoundException('Perfil não encontrado.');
     return profile;
   }
-  async csv(userId: string) {
+  async csv(userId: string, view: ViewScope = 'mine') {
     await this.requireProfile(userId);
+    const access = await readAccess(this.prisma, userId, view);
     const rows = await this.prisma.transaction.findMany({
-      where: { userId },
+      where: transactionAccessWhere(access),
       include: {
+        user: { select: { name: true } },
         account: { select: { name: true } },
         category: { select: { name: true } },
       },
@@ -27,6 +36,7 @@ export class ExportsService {
     });
     const header = [
       'Data',
+      'Pessoa',
       'Descrição',
       'Tipo',
       'Valor',
@@ -39,6 +49,7 @@ export class ExportsService {
     const body = rows.map((item) =>
       [
         item.transactionDate.toISOString().slice(0, 10),
+        item.user.name,
         item.description,
         item.type,
         item.amount.toFixed(2),

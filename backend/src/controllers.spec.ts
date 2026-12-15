@@ -27,7 +27,7 @@ describe('controllers', () => {
       {
         run: (s) => new AccountsController(s as never).list(user),
         method: 'list',
-        args: [user.id],
+        args: [user.id, 'mine'],
       },
       {
         run: (s) =>
@@ -43,12 +43,12 @@ describe('controllers', () => {
       {
         run: (s) => new CreditCardsController(s as never).list(user),
         method: 'list',
-        args: [user.id],
+        args: [user.id, 'mine'],
       },
       {
         run: (s) => new DashboardController(s as never).summary(user),
         method: 'summary',
-        args: [user.id],
+        args: [user.id, 'mine'],
       },
       {
         run: (s) => new GoalsController(s as never).list(user),
@@ -76,7 +76,7 @@ describe('controllers', () => {
             month: new Date(0),
           }),
         method: 'monthly',
-        args: [user.id, new Date(0)],
+        args: [user.id, new Date(0), 'mine'],
       },
       {
         run: (s) => new TransactionsController(s as never).list(user, dto),
@@ -102,7 +102,7 @@ describe('controllers', () => {
     const service = { csv: jest.fn().mockResolvedValue('csv'), pdf: jest.fn() };
     const response = { setHeader: jest.fn(), send: jest.fn() };
     await new ExportsController(service as never).csv(user, response as never);
-    expect(service.csv).toHaveBeenCalledWith(user.id);
+    expect(service.csv).toHaveBeenCalledWith(user.id, 'mine');
     expect(response.setHeader).toHaveBeenCalledWith(
       'Content-Type',
       'text/csv; charset=utf-8',

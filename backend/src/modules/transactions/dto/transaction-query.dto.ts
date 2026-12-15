@@ -13,7 +13,12 @@ import {
   TransactionType,
 } from '../../../generated/prisma/enums.js';
 
-export class TransactionQueryDto {
+import { ScopeQueryDto } from '../../../common/access/scope-query.dto.js';
+
+export class TransactionQueryDto extends ScopeQueryDto {
+  /** Narrows the result to one family member; never widens visibility. */
+  @IsOptional() @IsUUID() ownerId?: string;
+  @IsOptional() @IsUUID() creditCardId?: string;
   @IsOptional() @IsString() @MaxLength(120) search?: string;
   @IsOptional() @IsUUID() accountId?: string;
   @IsOptional() @IsUUID() categoryId?: string;

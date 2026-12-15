@@ -1,4 +1,5 @@
-import { Controller, Get, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
+import { ScopeQueryDto } from '../../common/access/scope-query.dto.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator.js';
@@ -14,8 +15,9 @@ export class ExportsController {
   @Get('transactions.csv') async csv(
     @CurrentUser() user: AuthenticatedUser,
     @Res() response: Response,
+    @Query() query: ScopeQueryDto = {},
   ) {
-    const content = await this.service.csv(user.id);
+    const content = await this.service.csv(user.id, query.scope ?? 'mine');
     response.setHeader('Content-Type', 'text/csv; charset=utf-8');
     response.setHeader(
       'Content-Disposition',

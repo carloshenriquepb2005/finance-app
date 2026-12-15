@@ -11,6 +11,11 @@ import {
   TransactionType,
   TransferDirection,
 } from '../../generated/prisma/enums.js';
+import {
+  cardAccessWhere,
+  readAccess,
+  type ViewScope,
+} from '../../common/access/access.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type {
   CreateCreditCardDto,
@@ -25,10 +30,12 @@ function clampedDate(year: number, month: number, day: number) {
 @Injectable()
 export class CreditCardsService {
   constructor(private readonly prisma: PrismaService) {}
-  list(userId: string) {
+  async list(userId: string, view: ViewScope = 'mine') {
+    const access = await readAccess(this.prisma, userId, view);
     return this.prisma.creditCard.findMany({
-      where: { userId, active: true },
+      where: { AND: [cardAccessWhere(access)], active: true },
       include: {
+        user: { select: { id: true, name: true } },
         invoices: {
           where: {
             status: {
@@ -45,6 +52,19 @@ export class CreditCardsService {
       },
       orderBy: { createdAt: 'asc' },
     });
+  }
+  async get(userId: string, id: string) {
+    const access = await readAccess(this.prisma, userId);
+    const card = await this.prisma.creditCard.findFirst({
+      where: { id, AND: [cardAccessWhere(access)], active: true },
+      include: {
+        user: { select: { id: true, name: true } },
+        invoices: { orderBy: { referenceMonth: 'asc' } },
+        installments: { orderBy: { purchaseDate: 'desc' }, take: 50 },
+      },
+    });
+    if (!card) throw new NotFoundException('Cartão não encontrado.');
+    return card;
   }
   async create(userId: string, dto: CreateCreditCardDto) {
     const profile = await this.prisma.profile.findUnique({

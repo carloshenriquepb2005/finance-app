@@ -15,14 +15,21 @@ import type { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import type { TransactionQueryDto } from './dto/transaction-query.dto.js';
 import type { UpdateTransactionDto } from './dto/update-transaction.dto.js';
 import { moneyEffect } from './money-effect.js';
+import {
+  readAccess,
+  transactionAccessWhere,
+} from '../../common/access/access.js';
 
 @Injectable()
 export class TransactionsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async list(userId: string, query: TransactionQueryDto) {
+    const access = await readAccess(this.prisma, userId, query.scope ?? 'mine');
     const where: Prisma.TransactionWhereInput = {
-      userId,
+      AND: [transactionAccessWhere(access)],
+      userId: query.ownerId,
+      creditCardId: query.creditCardId,
       accountId: query.accountId,
       categoryId: query.categoryId,
       type: query.type,
@@ -42,6 +49,8 @@ export class TransactionsService {
       include: {
         account: { select: { name: true, color: true } },
         category: { select: { name: true, icon: true, color: true } },
+        creditCard: { select: { name: true, color: true } },
+        user: { select: { id: true, name: true } },
       },
       orderBy: [{ transactionDate: 'desc' }, { id: 'desc' }],
       take: 21,
@@ -53,6 +62,17 @@ export class TransactionsService {
     return { items, nextCursor: hasMore ? items.at(-1)?.id : null };
   }
 
+  async getVisible(userId: string, id: string) {
+    const access = await readAccess(this.prisma, userId);
+    const transaction = await this.prisma.transaction.findFirst({
+      where: { id, AND: [transactionAccessWhere(access)] },
+    });
+    if (!transaction)
+      throw new NotFoundException('Movimentação não encontrada.');
+    return transaction;
+  }
+
+  /** Owner-only lookup, used by every write path. */
   async get(userId: string, id: string) {
     const transaction = await this.prisma.transaction.findFirst({
       where: { id, userId },

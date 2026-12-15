@@ -4,6 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
+import {
+  accountAccessWhere,
+  readAccess,
+  type ViewScope,
+} from '../../common/access/access.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
 import type { UpdateAccountDto } from './dto/update-account.dto.js';
@@ -12,9 +17,11 @@ import type { UpdateAccountDto } from './dto/update-account.dto.js';
 export class AccountsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(userId: string) {
+  async list(userId: string, view: ViewScope = 'mine') {
+    const access = await readAccess(this.prisma, userId, view);
     return this.prisma.account.findMany({
-      where: { userId, active: true },
+      where: { AND: [accountAccessWhere(access)], active: true },
+      include: { user: { select: { id: true, name: true } } },
       orderBy: { createdAt: 'asc' },
     });
   }
