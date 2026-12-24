@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isRunningInExpoGo } from "expo";
 import type { NotificationResponse } from "expo-notifications";
 import { Platform } from "react-native";
 import { reminders as t } from "../i18n/reminders";
@@ -18,9 +19,15 @@ async function loadMap(): Promise<Record<string, string>> {
   }
 }
 
-/** expo-notifications, or null where local notifications do not exist (web). */
+/**
+ * expo-notifications, or null where it cannot run: web, and Expo Go on
+ * Android (since SDK 53 merely importing the module throws there; it works in
+ * a development build or the APK). Without it the app still asks about due
+ * payments by itself (PaymentConfirmations).
+ */
 async function notifications() {
   if (Platform.OS === "web") return null;
+  if (Platform.OS === "android" && isRunningInExpoGo()) return null;
   try {
     return await import("expo-notifications");
   } catch {
@@ -120,7 +127,7 @@ export async function cancelPaymentReminder(transactionId: string) {
 export async function listenToReminders(
   onAnswer: (transactionId: string, action: ReminderAction | null) => void,
 ) {
-  const Notifications = await prepareReminders();
+  const Notifications = await prepareReminders().catch(() => null);
   if (!Notifications) return () => undefined;
   const handle = (response: NotificationResponse) => {
     const data = response.notification.request.content.data as {
@@ -134,11 +141,15 @@ export async function listenToReminders(
       () => undefined,
     );
   };
-  const last = await Notifications.getLastNotificationResponseAsync();
-  if (last) {
-    handle(last);
-    await Notifications.clearLastNotificationResponseAsync?.();
+  try {
+    const last = await Notifications.getLastNotificationResponseAsync();
+    if (last) {
+      handle(last);
+      await Notifications.clearLastNotificationResponseAsync?.();
+    }
+    const subscription = Notifications.addNotificationResponseReceivedListener(handle);
+    return () => subscription.remove();
+  } catch {
+    return () => undefined;
   }
-  const subscription = Notifications.addNotificationResponseReceivedListener(handle);
-  return () => subscription.remove();
 }

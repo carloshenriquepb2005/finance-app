@@ -74,9 +74,11 @@ export function PaymentConfirmations() {
         });
         void client.invalidateQueries({ queryKey: ["awaiting-confirmation"] });
       }
-    }).then((unsubscribe) => {
-      stop = unsubscribe;
-    });
+    })
+      .then((unsubscribe) => {
+        stop = unsubscribe;
+      })
+      .catch(() => undefined);
     return () => stop?.();
   }, [client, settle]);
 
