@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -20,6 +20,10 @@ import { api } from "../../src/services/api";
 import { Chips } from "../../src/components/ui";
 import { copy } from "../../src/i18n/family";
 import { useFamily, type Scope } from "../../src/services/family";
+import { useSheet } from "../../src/services/finance";
+import { home } from "../../src/i18n/home";
+import { localMonth } from "../../src/utils/date";
+
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
 import { layout, radius, spacing } from "../../src/theme/tokens";
@@ -28,7 +32,7 @@ import type {
   Profile,
   Transaction,
 } from "../../src/types/api";
-import { formatCurrency } from "../../src/utils/currency";
+import { formatCurrency, subtractMoney } from "../../src/utils/currency";
 
 function TransactionRow({
   item,
@@ -69,7 +73,7 @@ function TransactionRow({
           {item.description}
         </Text>
         <Text style={[styles.rowMeta, { color: colors.textMuted }]}>
-          {item.category?.name ?? "Transferência"} · {item.account?.name}
+          {item.category?.name ?? (item.creditCard ? home.card(item.creditCard.name) : home.transfer)} · {item.account?.name ?? item.creditCard?.name}
         </Text>
       </View>
       <Text
@@ -98,6 +102,7 @@ export default function HomeScreen() {
   }, []);
   const dashboard = useQuery({
     queryKey: ["dashboard", scope],
+    placeholderData: keepPreviousData,
     queryFn: () =>
       demoMode
         ? Promise.resolve(demoDashboard)
@@ -108,6 +113,7 @@ export default function HomeScreen() {
     queryFn: () =>
       demoMode ? Promise.resolve(demoProfile) : api<Profile>("/profile"),
   });
+  const sheet = useSheet(localMonth(), scope);
   const toggleHidden = () => {
     const next = !hidden;
     setHidden(next);
@@ -126,6 +132,15 @@ export default function HomeScreen() {
       </SafeAreaView>
     );
   const data = dashboard.data;
+  const sheetTotals = sheet.data?.totals;
+  const monthTotals = sheetTotals
+    ? sheetTotals
+    : {
+        income: data.monthIncome,
+        expense: data.monthExpenses,
+        saved: "0",
+        remaining: subtractMoney(data.monthIncome, data.monthExpenses),
+      };
   const hour = new Date().getHours();
   const greeting =
     hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
@@ -174,7 +189,6 @@ export default function HomeScreen() {
               size={22}
               color={colors.text}
             />
-            <View style={[styles.badge, { backgroundColor: colors.danger }]} />
           </Pressable>
         </View>
         {family.data?.family ? (
@@ -194,8 +208,9 @@ export default function HomeScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
-                hidden ? "Mostrar valores" : "Ocultar valores"
+                hidden ? home.showValues : home.hideValues
               }
+              hitSlop={12}
               onPress={toggleHidden}
             >
               <Ionicons
@@ -209,53 +224,61 @@ export default function HomeScreen() {
             {formatCurrency(data.totalBalance, hidden)}
           </Text>
           <View style={styles.heroFooter}>
-            <Text style={styles.heroFootLabel}>
-              Saldo disponível em suas contas
-            </Text>
+            <Text style={styles.heroFootLabel}>{home.availableBalance}</Text>
           </View>
         </View>
-        <View style={styles.summaryRow}>
-          <SurfaceCard style={styles.summaryCard}>
-            <View
-              style={[
-                styles.smallIcon,
-                { backgroundColor: colors.successSoft },
-              ]}
+        <SurfaceCard>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>{home.thisMonth}</Text>
+          <View style={styles.monthGrid}>
+            {(
+              [
+                [home.income, monthTotals.income, colors.success, "arrow-down"],
+                [home.expense, monthTotals.expense, colors.danger, "arrow-up"],
+                [home.saved, monthTotals.saved, colors.primary, "cash-outline"],
+                [home.remaining, monthTotals.remaining, colors.text, "wallet-outline"],
+              ] as const
+            ).map(([label, value, color, icon]) => (
+              <View key={label} style={styles.monthCell}>
+                <Ionicons name={icon} size={16} color={color} />
+                <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>{label}</Text>
+                <Text style={[styles.summaryValue, { color }]}>{formatCurrency(value, hidden)}</Text>
+              </View>
+            ))}
+          </View>
+        </SurfaceCard>
+        <View style={styles.shortcuts}>
+          {(
+            [
+              [home.shortcuts.month, "/month", "calendar-outline"],
+              [home.shortcuts.import, "/import", "document-text-outline"],
+              [home.shortcuts.sheet, "/(tabs)/sheet", "grid-outline"],
+            ] as const
+          ).map(([label, href, icon]) => (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              onPress={() => router.push(href)}
+              style={[styles.shortcut, { backgroundColor: colors.surface, borderColor: colors.border }]}
             >
-              <Ionicons name="arrow-down" size={16} color={colors.success} />
-            </View>
-            <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-              {ptBR.income}
-            </Text>
-            <Text style={[styles.summaryValue, { color: colors.text }]}>
-              {formatCurrency(data.monthIncome, hidden)}
-            </Text>
-          </SurfaceCard>
-          <SurfaceCard style={styles.summaryCard}>
-            <View
-              style={[styles.smallIcon, { backgroundColor: colors.dangerSoft }]}
-            >
-              <Ionicons name="arrow-up" size={16} color={colors.danger} />
-            </View>
-            <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-              {ptBR.expenses}
-            </Text>
-            <Text style={[styles.summaryValue, { color: colors.text }]}>
-              {formatCurrency(data.monthExpenses, hidden)}
-            </Text>
-          </SurfaceCard>
+              <Ionicons name={icon} size={22} color={colors.primary} />
+              <Text style={{ color: colors.text, fontWeight: "700", fontSize: 14, textAlign: "center" }}>{label}</Text>
+            </Pressable>
+          ))}
         </View>
         <SurfaceCard>
           <View style={styles.sectionHeader}>
             <View>
               <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                Fluxo mensal
+                {home.cashFlow}
               </Text>
               <Text style={[styles.sectionSub, { color: colors.textMuted }]}>
-                Receitas e despesas · {period} meses
+                {home.cashFlowSub(period)}
               </Text>
             </View>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={home.periodLabel(period === 3 ? 6 : period === 6 ? 12 : 3)}
+              hitSlop={8}
               onPress={() =>
                 setPeriod(period === 3 ? 6 : period === 6 ? 12 : 3)
               }
@@ -320,7 +343,7 @@ export default function HomeScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.insightTitle, { color: colors.text }]}>
-                Atenção ao orçamento
+                {home.budgetAlertTitle}
               </Text>
               <Text style={[styles.insightBody, { color: colors.textMuted }]}>
                 Você já usou {data.budgetAlerts[0].percentage}% em{" "}
@@ -337,7 +360,7 @@ export default function HomeScreen() {
             </Text>
             <Pressable onPress={() => router.push("/(tabs)/transactions")}>
               <Text style={{ color: colors.primary, fontWeight: "700" }}>
-                Detalhes
+                {home.details}
               </Text>
             </Pressable>
           </View>
@@ -468,6 +491,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   heroFootLabel: { color: "rgba(255,255,255,0.7)", fontSize: 12 },
+  monthGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, marginTop: spacing.sm },
+  monthCell: { minWidth: 120, flexGrow: 1, flexBasis: "45%", gap: 2 },
+  shortcuts: { flexDirection: "row", gap: spacing.sm },
+  shortcut: { flex: 1, minHeight: 76, borderWidth: 1, borderRadius: radius.lg, padding: spacing.sm, alignItems: "center", justifyContent: "center", gap: 4 },
   summaryRow: { flexDirection: "row", gap: spacing.sm },
   summaryCard: { flex: 1, padding: spacing.md },
   smallIcon: {

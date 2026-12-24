@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,6 +19,7 @@ import { radius, spacing } from "../../src/theme/tokens";
 import type { Profile, Transaction } from "../../src/types/api";
 import { formatCurrency, parseCurrencyInput } from "../../src/utils/currency";
 import { goBackOr } from "../../src/utils/navigation";
+import { useToast } from "../../src/components/toast";
 import { confirmAction } from "../../src/components/ui";
 import { formatDate } from "../../src/services/family";
 
@@ -27,6 +27,7 @@ export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
   const client = useQueryClient();
+  const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("0.00");
@@ -62,10 +63,7 @@ export default function TransactionDetailScreen() {
     mutationFn: () => api(`/transactions/${id}/duplicate`, { method: "POST" }),
     onSuccess: async () => {
       await refreshLists();
-      Alert.alert(
-        "Movimentação duplicada",
-        "Uma nova movimentação foi criada com a data de hoje.",
-      );
+      toast("Lançamento duplicado com a data de hoje ✓");
     },
   });
   const remove = useMutation({
@@ -89,7 +87,7 @@ export default function TransactionDetailScreen() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
         <ErrorState
-          message={query.error?.message ?? "Movimentação não encontrada."}
+          message={query.error?.message ?? "Lançamento não encontrado."}
           retry={() => void query.refetch()}
         />
       </SafeAreaView>
@@ -116,7 +114,7 @@ export default function TransactionDetailScreen() {
         {own ? (
           <Pressable
             onPress={beginEdit}
-            accessibilityLabel="Editar movimentação"
+            accessibilityLabel="Editar lançamento"
           >
             <Ionicons name="create-outline" size={24} color={colors.primary} />
           </Pressable>
@@ -132,7 +130,7 @@ export default function TransactionDetailScreen() {
           ]}
         >
           <Text style={{ color: colors.textMuted }}>
-            {item.type === "INCOME" ? "Receita" : "Despesa"}
+            {item.type === "INCOME" ? "Entrada" : "Gasto"}
           </Text>
           {editing ? (
             <>
@@ -216,14 +214,14 @@ export default function TransactionDetailScreen() {
             >
               <Ionicons name="copy-outline" color={colors.primary} size={20} />
               <Text style={{ color: colors.text, fontWeight: "700" }}>
-                Duplicar movimentação
+                Duplicar lançamento
               </Text>
             </Pressable>
             <Pressable
               disabled={remove.isPending}
               onPress={() =>
                 confirmAction(
-                  "Excluir movimentação? O saldo da conta será recalculado.",
+                  "Excluir lançamento? O saldo da conta será recalculado.",
                   () => remove.mutate(),
                 )
               }

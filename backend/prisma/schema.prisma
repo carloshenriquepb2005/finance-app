@@ -105,6 +105,7 @@ model Profile {
   auditEvents             AuditEvent[]
   familyMembership        FamilyMember?
   categoryRules           CategoryRule[]
+  statementImports        StatementImport[]
 
   @@map("profiles")
 }
@@ -125,39 +126,40 @@ model UserSetting {
 }
 
 model Account {
-  id             String        @id @default(uuid()) @db.Uuid
-  userId         String        @map("user_id") @db.Uuid
-  name           String        @db.VarChar(80)
-  type           AccountType
-  initialBalance Decimal       @default(0) @map("initial_balance") @db.Decimal(19, 4)
-  currentBalance Decimal       @default(0) @map("current_balance") @db.Decimal(19, 4)
-  currency       String        @default("BRL") @db.Char(3)
-  institution    String?       @db.VarChar(100)
-  color          String        @default("#5B5CE2") @db.VarChar(9)
-  icon           String        @default("wallet") @db.VarChar(40)
-  active         Boolean       @default(true)
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user           Profile       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transactions   Transaction[]
-  shares         ResourceShare[]
+  id               String            @id @default(uuid()) @db.Uuid
+  userId           String            @map("user_id") @db.Uuid
+  name             String            @db.VarChar(80)
+  type             AccountType
+  initialBalance   Decimal           @default(0) @map("initial_balance") @db.Decimal(19, 4)
+  currentBalance   Decimal           @default(0) @map("current_balance") @db.Decimal(19, 4)
+  currency         String            @default("BRL") @db.Char(3)
+  institution      String?           @db.VarChar(100)
+  color            String            @default("#5B5CE2") @db.VarChar(9)
+  icon             String            @default("wallet") @db.VarChar(40)
+  active           Boolean           @default(true)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user             Profile           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions     Transaction[]
+  shares           ResourceShare[]
+  statementImports StatementImport[]
 
   @@index([userId, active])
   @@map("accounts")
 }
 
 model Category {
-  id           String        @id @default(uuid()) @db.Uuid
-  userId       String?       @map("user_id") @db.Uuid
-  name         String        @db.VarChar(60)
+  id           String         @id @default(uuid()) @db.Uuid
+  userId       String?        @map("user_id") @db.Uuid
+  name         String         @db.VarChar(60)
   type         CategoryType
-  icon         String        @db.VarChar(40)
-  color        String        @db.VarChar(9)
-  isDefault    Boolean       @default(false) @map("is_default")
-  active       Boolean       @default(true)
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user         Profile?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  icon         String         @db.VarChar(40)
+  color        String         @db.VarChar(9)
+  isDefault    Boolean        @default(false) @map("is_default")
+  active       Boolean        @default(true)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user         Profile?       @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions Transaction[]
   budgets      Budget[]
   rules        CategoryRule[]
@@ -486,4 +488,72 @@ model CategoryRule {
   @@unique([userId, keyword])
   @@index([categoryId])
   @@map("category_rules")
+}
+
+enum StatementFormat {
+  OFX
+  CSV
+  PDF
+}
+
+enum StatementImportStatus {
+  IN_PROGRESS
+  DONE
+  DISCARDED
+}
+
+enum StatementLineStatus {
+  PENDING
+  IMPORTED
+  MATCHED
+  SKIPPED
+}
+
+enum StatementDirection {
+  IN
+  OUT
+}
+
+/// One uploaded bank statement. The file itself is never stored, only its lines.
+model StatementImport {
+  id               String                @id @default(uuid()) @db.Uuid
+  userId           String                @map("user_id") @db.Uuid
+  accountId        String                @map("account_id") @db.Uuid
+  format           StatementFormat
+  fileName         String                @map("file_name") @db.VarChar(200)
+  status           StatementImportStatus @default(IN_PROGRESS)
+  statementBalance Decimal?              @map("statement_balance") @db.Decimal(19, 4)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user             Profile               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account          Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  lines            StatementImportLine[]
+
+  @@index([userId, status])
+  @@map("statement_imports")
+}
+
+model StatementImportLine {
+  id                  String              @id @default(uuid()) @db.Uuid
+  importId            String              @map("import_id") @db.Uuid
+  userId              String              @map("user_id") @db.Uuid
+  accountId           String              @map("account_id") @db.Uuid
+  position            Int
+  date                DateTime            @db.Date
+  amount              Decimal             @db.Decimal(19, 4)
+  direction           StatementDirection
+  description         String              @db.VarChar(160)
+  fingerprint         String              @db.VarChar(64)
+  status              StatementLineStatus @default(PENDING)
+  suggestedKind       String?             @map("suggested_kind") @db.VarChar(20)
+  suggestedCategoryId String?             @map("suggested_category_id") @db.Uuid
+  matchTransactionId  String?             @map("match_transaction_id") @db.Uuid
+  transactionId       String?             @map("transaction_id") @db.Uuid
+  transferGroupId     String?             @map("transfer_group_id") @db.Uuid
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  statementImport     StatementImport     @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, accountId, fingerprint])
+  @@index([importId, status, position])
+  @@map("statement_import_lines")
 }

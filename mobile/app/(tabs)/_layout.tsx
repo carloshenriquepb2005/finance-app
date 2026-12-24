@@ -1,144 +1,154 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router, Tabs } from "expo-router";
-import { useEffect } from "react";
-import { Pressable, View, useWindowDimensions } from "react-native";
-import { copy } from "../../src/i18n/family";
+import { useEffect, useState } from "react";
+import {
+  Pressable,
+  View,
+  useWindowDimensions,
+  type ColorValue,
+} from "react-native";
+import { AddMenu } from "../../src/components/add-menu";
+import { nav } from "../../src/i18n/nav";
 import { pendingInviteKey } from "../../src/services/pending-invite";
-import { layout } from "../../src/theme/tokens";
+import { layout, typography } from "../../src/theme/tokens";
 import { useTheme } from "../../src/theme/theme-provider";
 
 export default function TabsLayout() {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const desktop = width >= layout.desktopBreakpoint;
+  const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     void AsyncStorage.getItem(pendingInviteKey).then((code) => {
       if (code) router.push({ pathname: "/join", params: { code } });
     });
   }, []);
+  // On phones the bar keeps five places; the rest live under "Mais".
+  const onlyDesktop = desktop ? undefined : null;
+  const icon =
+    (name: keyof typeof Ionicons.glyphMap) =>
+    function TabIcon({ color }: { color: ColorValue }) {
+      return <Ionicons name={name} size={24} color={color} />;
+    };
   return (
-    <Tabs
-      initialRouteName="index"
-      screenOptions={{
-        headerShown: false,
-        tabBarPosition: desktop ? "left" : "bottom",
-        tabBarLabelPosition: desktop ? "beside-icon" : "below-icon",
-        tabBarActiveTintColor: colors.primary,
-        tabBarActiveBackgroundColor: desktop
-          ? colors.primarySoft
-          : "transparent",
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarStyle: desktop
-          ? {
-              minWidth: layout.sidebarWidth,
-              paddingTop: 16,
-              backgroundColor: colors.surface,
-              borderRightColor: colors.border,
-            }
-          : {
-              height: 74,
-              paddingTop: 8,
-              paddingBottom: 10,
-              backgroundColor: colors.surface,
-              borderTopColor: colors.border,
-            },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: "Início",
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="home-outline" size={23} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="transactions"
-        options={{
-          title: "Movimentos",
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="swap-horizontal-outline" size={24} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="add"
-        options={{
-          title: "",
-          tabBarButton: ({ accessibilityState }) => (
-            <Pressable
-              accessibilityLabel="Adicionar movimentação"
-              accessibilityRole="button"
-              accessibilityState={accessibilityState}
-              onPress={() => router.push("/ai")}
-              style={
-                desktop
-                  ? { alignItems: "center", paddingVertical: 12 }
-                  : { flex: 1, alignItems: "center" }
+    <>
+      <Tabs
+        initialRouteName="index"
+        screenOptions={{
+          headerShown: false,
+          tabBarPosition: desktop ? "left" : "bottom",
+          tabBarLabelPosition: desktop ? "beside-icon" : "below-icon",
+          tabBarActiveTintColor: colors.primary,
+          tabBarActiveBackgroundColor: desktop
+            ? colors.primarySoft
+            : "transparent",
+          tabBarInactiveTintColor: colors.textMuted,
+          tabBarStyle: desktop
+            ? {
+                minWidth: layout.sidebarWidth,
+                paddingTop: 16,
+                backgroundColor: colors.surface,
+                borderRightColor: colors.border,
               }
-            >
-              <View
-                style={{
-                  marginTop: desktop ? 0 : -18,
-                  width: 56,
-                  height: 56,
-                  borderRadius: 18,
-                  backgroundColor: colors.primary,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  shadowColor: colors.primary,
-                  shadowOpacity: 0.28,
-                  shadowRadius: 10,
-                  elevation: 8,
-                }}
+            : {
+                minHeight: 80,
+                paddingTop: 8,
+                paddingBottom: 12,
+                backgroundColor: colors.surface,
+                borderTopColor: colors.border,
+              },
+          tabBarLabelStyle: {
+            fontSize: typography.caption,
+            fontWeight: "700",
+          },
+        }}
+      >
+        <Tabs.Screen
+          name="index"
+          options={{ title: nav.tabs.home, tabBarIcon: icon("home-outline") }}
+        />
+        <Tabs.Screen
+          name="sheet"
+          options={{
+            title: nav.tabs.sheet,
+            tabBarIcon: icon("grid-outline"),
+          }}
+        />
+        <Tabs.Screen
+          name="add"
+          options={{
+            title: nav.tabs.add,
+            tabBarButton: ({ accessibilityState }) => (
+              <Pressable
+                accessibilityLabel={nav.addButtonLabel}
+                accessibilityRole="button"
+                accessibilityState={accessibilityState}
+                onPress={() => setMenuOpen(true)}
+                style={
+                  desktop
+                    ? { alignItems: "center", paddingVertical: 12 }
+                    : { flex: 1, alignItems: "center" }
+                }
               >
-                <Ionicons name="add" size={30} color="#FFF" />
-              </View>
-            </Pressable>
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="planning"
-        options={{
-          title: "Planejar",
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="pie-chart-outline" size={23} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="cards"
-        options={{
-          title: copy.menu.cards,
-          href: desktop ? undefined : null,
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="card-outline" size={23} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="family"
-        options={{
-          title: copy.menu.family,
-          href: desktop ? undefined : null,
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="people-outline" size={23} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: "Perfil",
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="person-outline" size={23} color={color} />
-          ),
-        }}
-      />
-    </Tabs>
+                <View
+                  style={{
+                    marginTop: desktop ? 0 : -18,
+                    width: 60,
+                    height: 60,
+                    borderRadius: 20,
+                    backgroundColor: colors.primary,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    shadowColor: colors.primary,
+                    shadowOpacity: 0.28,
+                    shadowRadius: 10,
+                    elevation: 8,
+                  }}
+                >
+                  <Ionicons name="add" size={32} color={colors.onPrimary} />
+                </View>
+              </Pressable>
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="cards"
+          options={{ title: nav.tabs.cards, tabBarIcon: icon("card-outline") }}
+        />
+        <Tabs.Screen
+          name="profile"
+          options={{
+            title: nav.tabs.more,
+            tabBarIcon: icon("ellipsis-horizontal-circle-outline"),
+          }}
+        />
+        <Tabs.Screen
+          name="transactions"
+          options={{
+            title: nav.tabs.search,
+            href: onlyDesktop,
+            tabBarIcon: icon("search-outline"),
+          }}
+        />
+        <Tabs.Screen
+          name="planning"
+          options={{
+            title: nav.tabs.planning,
+            href: onlyDesktop,
+            tabBarIcon: icon("pie-chart-outline"),
+          }}
+        />
+        <Tabs.Screen
+          name="family"
+          options={{
+            title: nav.tabs.family,
+            href: onlyDesktop,
+            tabBarIcon: icon("people-outline"),
+          }}
+        />
+      </Tabs>
+      <AddMenu visible={menuOpen} onClose={() => setMenuOpen(false)} />
+    </>
   );
 }

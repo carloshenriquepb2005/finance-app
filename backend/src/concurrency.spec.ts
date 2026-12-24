@@ -11,21 +11,19 @@ describe('concurrent balance changes', () => {
   it('does not debit an invoice that another request already paid', async () => {
     const tx = {
       creditCardInvoice: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'inv' }),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
-      account: { update: jest.fn() },
-    };
-    const service = new CreditCardsService({
-      creditCardInvoice: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'inv' }),
+      account: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'acc' }),
+        updateMany: jest.fn(),
       },
-      account: { findFirst: jest.fn().mockResolvedValue({ id: 'acc' }) },
-      $transaction: run(tx),
-    } as never);
+    };
+    const service = new CreditCardsService({ $transaction: run(tx) } as never);
     await expect(
       service.payInvoice('u', 'inv', { accountId: 'acc' }),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(tx.account.update).not.toHaveBeenCalled();
+    expect(tx.account.updateMany).not.toHaveBeenCalled();
   });
 
   const existing = {
@@ -48,13 +46,16 @@ describe('concurrent balance changes', () => {
   it('does not touch the balance when the edited row changed underneath', async () => {
     const tx = {
       transaction: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      account: { update: jest.fn() },
+      account: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'acc' }),
+        updateMany: jest.fn(),
+      },
     };
     const service = new TransactionsService(prisma(tx) as never);
     await expect(
       service.update('u', 't', { amount: '20' }),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(tx.account.update).not.toHaveBeenCalled();
+    expect(tx.account.updateMany).not.toHaveBeenCalled();
   });
 
   it('does not refund a transaction that was already deleted', async () => {

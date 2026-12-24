@@ -1,113 +1,183 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { router } from "expo-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { CategoryPicker } from "../src/components/category-picker";
+import { DateField } from "../src/components/date-field";
+import { MoneyInput } from "../src/components/money-input";
+import { PaymentPicker } from "../src/components/payment-picker";
+import { Segmented } from "../src/components/segmented";
+import { Stepper } from "../src/components/stepper";
+import { useToast } from "../src/components/toast";
+import { Button, ErrorText, Field } from "../src/components/ui";
+import { common } from "../src/i18n/common";
+import { entry } from "../src/i18n/entry";
 import { api } from "../src/services/api";
+import { useAccounts, useCards, useCategories } from "../src/services/family";
+import {
+  invalidateFinance,
+  isSavingsAccount,
+  loadLastPayment,
+  rememberCategory,
+  rememberPayment,
+  type PaymentChoice,
+} from "../src/services/finance";
 import { demoMode } from "../src/services/supabase";
 import { useTheme } from "../src/theme/theme-provider";
-import { radius, spacing } from "../src/theme/tokens";
-import { formatCurrency, parseCurrencyInput } from "../src/utils/currency";
+import { layout, spacing, touch, typography } from "../src/theme/tokens";
+import { isRealDate, localDate } from "../src/utils/date";
 import { goBackOr } from "../src/utils/navigation";
 
-type Kind = "EXPENSE" | "INCOME";
-type AccountOption = { id: string; name: string };
-type CategoryOption = { id: string; name: string; type: Kind };
-const demoAccounts: AccountOption[] = [
-  { id: "11111111-1111-4111-8111-111111111111", name: "Conta principal" },
-];
-const demoCategories: CategoryOption[] = [
-  {
-    id: "22222222-2222-4222-8222-222222222222",
-    name: "Alimentação",
-    type: "EXPENSE",
-  },
-  {
-    id: "33333333-3333-4333-8333-333333333333",
-    name: "Salário",
-    type: "INCOME",
-  },
-];
-export default function AddTransactionScreen() {
+type Kind = "EXPENSE" | "INCOME" | "SAVING";
+const isKind = (value: unknown): value is Kind =>
+  value === "EXPENSE" || value === "INCOME" || value === "SAVING";
+
+type Undo = () => Promise<unknown>;
+
+export default function AddScreen() {
   const { colors } = useTheme();
   const client = useQueryClient();
-  const [kind, setKind] = useState<Kind>("EXPENSE");
-  const [amount, setAmount] = useState("0.00");
-  const [description, setDescription] = useState("");
-  const [more, setMore] = useState(false);
-  const [selectedAccountId, setSelectedAccountId] = useState<string>();
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>();
-  const [status, setStatus] = useState<"PAID" | "PENDING">("PAID");
-  const [transactionDate, setTransactionDate] = useState(
-    new Date().toISOString().slice(0, 10),
+  const toast = useToast();
+  const params = useLocalSearchParams<{ kind?: string }>();
+  const [kind, setKind] = useState<Kind>(
+    isKind(params.kind) ? params.kind : "EXPENSE",
   );
-  const [selector, setSelector] = useState<"account" | "category" | null>(null);
-  const accounts = useQuery({
-    queryKey: ["accounts"],
-    queryFn: () =>
-      demoMode
-        ? Promise.resolve(demoAccounts)
-        : api<AccountOption[]>("/accounts"),
-  });
-  const categories = useQuery({
-    queryKey: ["categories"],
-    queryFn: () =>
-      demoMode
-        ? Promise.resolve(demoCategories)
-        : api<CategoryOption[]>("/categories"),
-  });
-  const availableCategories =
-    categories.data?.filter((item) => item.type === kind) ?? [];
-  const account =
-    accounts.data?.find((item) => item.id === selectedAccountId) ??
-    accounts.data?.[0];
-  const category =
-    availableCategories.find((item) => item.id === selectedCategoryId) ??
-    availableCategories[0];
-  const mutation = useMutation({
-    mutationFn: async () => {
-      if (!account)
-        throw new Error("Cadastre uma conta antes de adicionar movimentações.");
-      return demoMode
-        ? Promise.resolve()
-        : api("/transactions", {
+  const [amount, setAmount] = useState("");
+  const [description, setDescription] = useState("");
+  const [categoryId, setCategoryId] = useState<string>();
+  const [date, setDate] = useState(localDate());
+  const [paid, setPaid] = useState<"PAID" | "PENDING">("PAID");
+  const [payment, setPayment] = useState<PaymentChoice | null>(null);
+  const [installments, setInstallments] = useState(1);
+  const [savingTo, setSavingTo] = useState<string>();
+  const accounts = useAccounts("mine");
+  const cards = useCards("mine");
+  const categories = useCategories();
+
+  const accountList = useMemo(() => accounts.data ?? [], [accounts.data]);
+  const cardList = useMemo(() => cards.data ?? [], [cards.data]);
+  const savingsAccounts = accountList.filter(isSavingsAccount);
+  const spendAccounts = accountList.filter((item) => !isSavingsAccount(item));
+  const available = kind === "SAVING" ? spendAccounts : accountList;
+  const typed = (categories.data ?? []).filter(
+    (item) => item.type === (kind === "INCOME" ? "INCOME" : "EXPENSE"),
+  );
+
+  // Starts on the way the person paid last time, or on the first account.
+  useEffect(() => {
+    if (payment || !accountList.length) return;
+    void loadLastPayment().then((last) => {
+      const valid =
+        last &&
+        (last.kind === "account"
+          ? available.some((item) => item.id === last.id)
+          : cardList.some((item) => item.id === last.id));
+      setPayment(
+        valid ? last : { kind: "account", id: available[0]?.id ?? "" },
+      );
+    });
+  }, [accountList, available, cardList, payment]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- pick a default once the data arrives
+    if (!savingTo && savingsAccounts[0]) setSavingTo(savingsAccounts[0].id);
+  }, [savingTo, savingsAccounts]);
+
+  const useCard = kind === "EXPENSE" && payment?.kind === "card";
+  const validDate = isRealDate(date);
+  const numeric = Number(amount) > 0;
+  const valid =
+    numeric &&
+    validDate &&
+    (kind === "SAVING"
+      ? Boolean(payment?.kind === "account" && payment.id && savingTo)
+      : description.trim().length >= 2 &&
+        Boolean(payment?.id) &&
+        (!useCard || Boolean(categoryId)));
+
+  const save = useMutation({
+    mutationFn: async (): Promise<Undo> => {
+      if (demoMode) return () => Promise.resolve();
+      if (kind === "SAVING") {
+        const result = await api<{ id: string }>("/transfers", {
+          method: "POST",
+          body: JSON.stringify({
+            sourceAccountId: payment?.id,
+            destinationAccountId: savingTo,
+            amount,
+            description: description.trim() || entry.savingsName,
+            transactionDate: date,
+          }),
+        });
+        return () => api(`/transfers/${result.id}`, { method: "DELETE" });
+      }
+      if (useCard && payment) {
+        const result = await api<{ id: string }>(
+          `/credit-cards/${payment.id}/purchases`,
+          {
             method: "POST",
             body: JSON.stringify({
-              accountId: account.id,
-              categoryId: category?.id,
-              type: kind,
-              amount,
+              categoryId,
               description: description.trim(),
-              transactionDate,
-              status,
+              totalAmount: amount,
+              installmentCount: installments,
+              purchaseDate: date,
             }),
-          });
-    },
-    onSuccess: async () => {
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      await client.invalidateQueries({ queryKey: ["dashboard"] });
-      await client.invalidateQueries({ queryKey: ["transactions"] });
-      goBackOr("/(tabs)");
+          },
+        );
+        return () =>
+          api(`/credit-cards/purchases/${result.id}`, { method: "DELETE" });
+      }
+      const result = await api<{ id: string }>("/transactions", {
+        method: "POST",
+        body: JSON.stringify({
+          accountId: payment?.id,
+          categoryId,
+          type: kind,
+          amount,
+          description: description.trim(),
+          transactionDate: date,
+          status: paid,
+        }),
+      });
+      return () => api(`/transactions/${result.id}`, { method: "DELETE" });
     },
   });
-  const valid =
-    Boolean(account) &&
-    Number(amount) > 0 &&
-    description.trim().length >= 2 &&
-    /^\d{4}-\d{2}-\d{2}$/.test(transactionDate) &&
-    !Number.isNaN(Date.parse(`${transactionDate}T12:00:00`));
+
+  const submit = (another: boolean) =>
+    save.mutate(undefined, {
+      onSuccess: async (undo) => {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (payment) rememberPayment(payment);
+        if (categoryId) void rememberCategory(categoryId);
+        await invalidateFinance(client);
+        toast(entry.saved[kind], {
+          actionLabel: common.undo,
+          onAction: () => {
+            void undo()
+              .then(() => invalidateFinance(client))
+              .catch(() => toast(common.genericError));
+          },
+        });
+        if (another) {
+          setAmount("");
+          setDescription("");
+          setInstallments(1);
+        } else goBackOr("/(tabs)");
+      },
+    });
+
+  const noAccount = !accounts.isLoading && !accountList.length;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <KeyboardAvoidingView
@@ -117,432 +187,215 @@ export default function AddTransactionScreen() {
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={entry.closeForm}
+            hitSlop={spacing.sm}
             onPress={() => goBackOr("/(tabs)")}
             style={[
               styles.close,
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
-            <Ionicons name="close" size={22} color={colors.text} />
+            <Ionicons name="close" size={24} color={colors.text} />
           </Pressable>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>
-            Nova movimentação
+          <Text
+            accessibilityRole="header"
+            style={[styles.headerTitle, { color: colors.text }]}
+          >
+            {entry.titles[kind]}
           </Text>
-          <View style={{ width: 42 }} />
+          <View style={{ width: touch.min }} />
         </View>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content}
         >
-          <View
-            style={[
-              styles.segment,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+          <Segmented
+            label={entry.titles[kind]}
+            value={kind}
+            onChange={(next) => {
+              setKind(next);
+              setCategoryId(undefined);
+              if (next !== "EXPENSE" && payment?.kind === "card")
+                setPayment(null);
+            }}
+            options={[
+              { value: "EXPENSE", label: "Gasto", tone: "danger" },
+              { value: "INCOME", label: "Entrada", tone: "success" },
+              { value: "SAVING", label: "Guardei" },
             ]}
-          >
-            {(["EXPENSE", "INCOME"] as Kind[]).map((value) => (
-              <Pressable
-                key={value}
-                onPress={() => {
-                  setKind(value);
-                  setSelectedCategoryId(undefined);
-                }}
-                style={[
-                  styles.segmentButton,
-                  kind === value && {
-                    backgroundColor:
-                      value === "EXPENSE"
-                        ? colors.dangerSoft
-                        : colors.successSoft,
-                  },
-                ]}
-              >
-                <Text
-                  style={{
-                    color:
-                      kind === value
-                        ? value === "EXPENSE"
-                          ? colors.danger
-                          : colors.success
-                        : colors.textMuted,
-                    fontWeight: "800",
-                  }}
-                >
-                  {value === "EXPENSE" ? "Despesa" : "Receita"}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={[styles.valueLabel, { color: colors.textMuted }]}>
-            VALOR
-          </Text>
-          <Text style={[styles.value, { color: colors.text }]}>
-            {formatCurrency(amount)}
-          </Text>
-          <TextInput
-            accessibilityLabel="Valor"
-            keyboardType="number-pad"
-            value={amount === "0.00" ? "" : amount.replace(".", ",")}
-            onChangeText={(value) => setAmount(parseCurrencyInput(value))}
-            caretHidden
-            style={styles.hiddenInput}
+          />
+          {noAccount ? (
+            <View style={{ gap: spacing.sm }}>
+              <Text style={{ color: colors.text, fontSize: typography.body }}>
+                {entry.needAccount}
+              </Text>
+              <Button
+                label={entry.createAccount}
+                onPress={() =>
+                  router.replace({
+                    pathname: "/settings/[section]",
+                    params: { section: "account" },
+                  })
+                }
+              />
+            </View>
+          ) : null}
+          <MoneyInput
+            label={entry.amount}
+            value={amount}
+            onChange={setAmount}
             autoFocus
           />
-          <Text style={[styles.label, { color: colors.text }]}>Descrição</Text>
-          <TextInput
-            accessibilityLabel="Descrição"
+          <Field
+            label={kind === "SAVING" ? entry.descriptionPlaceholder.SAVING : entry.description}
             value={description}
             onChangeText={setDescription}
-            maxLength={160}
-            placeholder={
-              kind === "EXPENSE" ? "Ex.: Supermercado" : "Ex.: Salário"
-            }
-            placeholderTextColor={colors.textMuted}
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                color: colors.text,
-              },
-            ]}
+            maxLength={kind === "EXPENSE" ? 150 : 160}
+            placeholder={entry.descriptionPlaceholder[kind]}
           />
-          <Text style={[styles.label, { color: colors.text }]}>Categoria</Text>
-          <Pressable
-            onPress={() => setSelector("category")}
-            style={[
-              styles.selector,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View
-              style={[
-                styles.selectorIcon,
-                {
-                  backgroundColor:
-                    kind === "EXPENSE" ? colors.dangerSoft : colors.successSoft,
-                },
-              ]}
-            >
-              <Ionicons
-                name={kind === "EXPENSE" ? "basket-outline" : "cash-outline"}
-                color={kind === "EXPENSE" ? colors.danger : colors.success}
-                size={21}
+          {kind === "SAVING" ? (
+            <>
+              <PaymentPicker
+                label={entry.savingFrom}
+                accounts={spendAccounts}
+                cards={[]}
+                allowCards={false}
+                value={payment}
+                onChange={setPayment}
               />
-            </View>
-            <Text style={{ flex: 1, color: colors.text, fontWeight: "600" }}>
-              {category?.name ?? "Sem categoria"}
-            </Text>
-            <Ionicons name="chevron-forward" color={colors.textMuted} />
-          </Pressable>
-          <Text style={[styles.label, { color: colors.text }]}>Conta</Text>
-          <Pressable
-            onPress={() => setSelector("account")}
-            style={[
-              styles.selector,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View
-              style={[
-                styles.selectorIcon,
-                { backgroundColor: colors.primarySoft },
-              ]}
-            >
-              <Ionicons
-                name="wallet-outline"
-                color={colors.primary}
-                size={21}
+              {savingsAccounts.length ? (
+                <PaymentPicker
+                  label={entry.savingTo}
+                  accounts={savingsAccounts}
+                  cards={[]}
+                  allowCards={false}
+                  value={savingTo ? { kind: "account", id: savingTo } : null}
+                  onChange={(choice) => setSavingTo(choice.id)}
+                />
+              ) : (
+                <View style={{ gap: spacing.sm }}>
+                  <Text style={{ color: colors.text, fontSize: typography.body }}>
+                    {entry.noSavings}
+                  </Text>
+                  <Button
+                    variant="soft"
+                    label={entry.createSavings}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/settings/[section]",
+                        params: { section: "account" },
+                      })
+                    }
+                  />
+                </View>
+              )}
+            </>
+          ) : (
+            <>
+              <PaymentPicker
+                label={kind === "EXPENSE" ? entry.howPaid : entry.howReceived}
+                accounts={accountList}
+                cards={cardList}
+                allowCards={kind === "EXPENSE"}
+                value={payment}
+                onChange={setPayment}
               />
-            </View>
-            <Text style={{ flex: 1, color: colors.text, fontWeight: "600" }}>
-              {account?.name ?? "Cadastre uma conta"}
-            </Text>
-            <Ionicons name="chevron-forward" color={colors.textMuted} />
-          </Pressable>
-          <Pressable onPress={() => setMore(!more)} style={styles.more}>
-            <Text style={{ color: colors.primary, fontWeight: "700" }}>
-              {more ? "Menos opções" : "Mais opções"}
-            </Text>
-            <Ionicons
-              name={more ? "chevron-up" : "chevron-down"}
-              color={colors.primary}
-            />
-          </Pressable>
-          {more ? (
-            <View
-              style={[
-                styles.moreBox,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.label, { color: colors.text }]}>Data</Text>
-              <TextInput
-                accessibilityLabel="Data da movimentação"
-                value={transactionDate}
-                onChangeText={setTransactionDate}
-                placeholder="AAAA-MM-DD"
-                placeholderTextColor={colors.textMuted}
-                style={[
-                  styles.input,
-                  { color: colors.text, borderColor: colors.border },
-                ]}
-              />
-              <View style={styles.statusRow}>
-                {(["PAID", "PENDING"] as const).map((value) => (
-                  <Pressable
-                    key={value}
-                    onPress={() => setStatus(value)}
-                    style={[
-                      styles.statusButton,
-                      {
-                        borderColor:
-                          status === value ? colors.primary : colors.border,
-                        backgroundColor:
-                          status === value ? colors.primarySoft : "transparent",
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color:
-                          status === value ? colors.primary : colors.textMuted,
-                        fontWeight: "700",
-                      }}
-                    >
-                      {value === "PAID" ? "Pago" : "Pendente"}
+              {useCard ? (
+                <View style={{ gap: spacing.xs }}>
+                  <Text style={[styles.label, { color: colors.text }]}>
+                    {entry.installments}{" "}
+                    <Text style={{ color: colors.textMuted, fontWeight: "600" }}>
+                      ({entry.installmentsHint})
                     </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
+                  </Text>
+                  <Stepper
+                    label={entry.installments}
+                    value={installments}
+                    onChange={setInstallments}
+                    format={entry.installmentsOf}
+                  />
+                  <Text style={{ color: colors.textMuted, fontSize: typography.caption }}>
+                    {entry.cardPurchaseHint}
+                  </Text>
+                </View>
+              ) : null}
+              <CategoryPicker
+                categories={typed}
+                value={categoryId}
+                onChange={setCategoryId}
+              />
+            </>
+          )}
+          <DateField value={date} onChange={setDate} />
+          {kind !== "SAVING" && !useCard ? (
+            <Segmented
+              label={entry.status}
+              value={paid}
+              onChange={setPaid}
+              options={[
+                { value: "PAID", label: common.paid },
+                { value: "PENDING", label: common.pending },
+              ]}
+            />
           ) : null}
-          {mutation.error ? (
-            <Text
-              accessibilityRole="alert"
-              style={{ color: colors.danger, textAlign: "center" }}
-            >
-              {mutation.error.message}
-            </Text>
-          ) : null}
+          <ErrorText error={save.error} />
         </ScrollView>
         <View
           style={[
             styles.footer,
-            {
-              borderTopColor: colors.border,
-              backgroundColor: colors.background,
-            },
+            { borderTopColor: colors.border, backgroundColor: colors.background },
           ]}
         >
-          <Pressable
-            disabled={!valid || mutation.isPending}
-            onPress={() => mutation.mutate()}
-            style={[
-              styles.save,
-              {
-                backgroundColor: colors.primary,
-                opacity: valid && !mutation.isPending ? 1 : 0.4,
-              },
-            ]}
-          >
-            <Text style={styles.saveText}>
-              {mutation.isPending
-                ? "Salvando…"
-                : kind === "EXPENSE"
-                  ? "Adicionar despesa"
-                  : "Adicionar receita"}
-            </Text>
-          </Pressable>
+          <View style={styles.footerInner}>
+            <Button
+              label={save.isPending ? common.saving : entry.save[kind]}
+              disabled={!valid || save.isPending}
+              onPress={() => submit(false)}
+            />
+            <Button
+              variant="soft"
+              label={entry.another}
+              disabled={!valid || save.isPending}
+              onPress={() => submit(true)}
+            />
+          </View>
         </View>
-        <Modal
-          visible={selector !== null}
-          transparent
-          animationType="slide"
-          onRequestClose={() => setSelector(null)}
-        >
-          <Pressable style={styles.backdrop} onPress={() => setSelector(null)}>
-            <Pressable
-              style={[styles.sheet, { backgroundColor: colors.surface }]}
-              onPress={() => undefined}
-            >
-              <Text style={[styles.sheetTitle, { color: colors.text }]}>
-                Escolha {selector === "account" ? "a conta" : "a categoria"}
-              </Text>
-              {(selector === "account"
-                ? (accounts.data ?? [])
-                : availableCategories
-              ).map((option) => (
-                <Pressable
-                  key={option.id}
-                  onPress={() => {
-                    if (selector === "account") setSelectedAccountId(option.id);
-                    else setSelectedCategoryId(option.id);
-                    setSelector(null);
-                  }}
-                  style={[styles.option, { borderBottomColor: colors.border }]}
-                >
-                  <Text style={{ color: colors.text, fontWeight: "600" }}>
-                    {option.name}
-                  </Text>
-                  <Ionicons name="chevron-forward" color={colors.textMuted} />
-                </Pressable>
-              ))}
-              {selector === "account" && !accounts.data?.length ? (
-                <Pressable
-                  onPress={() => {
-                    setSelector(null);
-                    router.replace({
-                      pathname: "/settings/[section]",
-                      params: { section: "account" },
-                    });
-                  }}
-                  style={[styles.option, { borderBottomColor: colors.border }]}
-                >
-                  <Text style={{ color: colors.primary, fontWeight: "800" }}>
-                    Cadastrar uma conta
-                  </Text>
-                  <Ionicons name="add-circle-outline" color={colors.primary} />
-                </Pressable>
-              ) : null}
-              <Pressable
-                onPress={() => setSelector(null)}
-                style={styles.cancel}
-              >
-                <Text style={{ color: colors.primary, fontWeight: "800" }}>
-                  Cancelar
-                </Text>
-              </Pressable>
-            </Pressable>
-          </Pressable>
-        </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
+
 const styles = StyleSheet.create({
   header: {
-    height: 64,
+    minHeight: 64,
     paddingHorizontal: spacing.lg,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
   close: {
-    width: 42,
-    height: 42,
+    width: touch.min,
+    height: touch.min,
     borderRadius: 14,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  headerTitle: { fontWeight: "800", fontSize: 16 },
-  content: { padding: spacing.lg },
-  segment: {
-    height: 50,
-    flexDirection: "row",
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    padding: 4,
-  },
-  segmentButton: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.md,
-  },
-  valueLabel: {
-    fontSize: 11,
-    fontWeight: "800",
-    textAlign: "center",
-    letterSpacing: 1.5,
-    marginTop: spacing.xxxl,
-  },
-  value: {
-    textAlign: "center",
-    fontSize: 40,
-    fontWeight: "800",
-    letterSpacing: -1.5,
-    marginTop: spacing.xs,
-    marginBottom: spacing.xxl,
-  },
-  hiddenInput: { position: "absolute", opacity: 0, height: 1, width: 1 },
-  label: {
-    fontWeight: "700",
-    fontSize: 13,
-    marginBottom: spacing.xs,
-    marginTop: spacing.md,
-  },
-  input: {
-    height: 54,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    paddingHorizontal: spacing.md,
-    fontSize: 16,
-  },
-  selector: {
-    height: 58,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-  },
-  selectorIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  more: {
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: spacing.xs,
-    marginTop: spacing.xl,
-  },
-  moreBox: {
-    padding: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    marginTop: spacing.md,
-  },
-  statusRow: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.md },
-  statusButton: {
-    flex: 1,
-    alignItems: "center",
-    padding: spacing.sm,
-    borderWidth: 1,
-    borderRadius: radius.md,
-  },
-  backdrop: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
-  sheet: {
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+  headerTitle: { fontWeight: "800", fontSize: typography.title },
+  content: {
     padding: spacing.lg,
-    paddingBottom: spacing.xxxl,
+    paddingBottom: spacing.xxl,
+    gap: spacing.lg,
+    width: "100%",
+    maxWidth: layout.formMaxWidth,
+    alignSelf: "center",
   },
-  sheetTitle: { fontSize: 18, fontWeight: "800", marginBottom: spacing.sm },
-  option: {
-    minHeight: 54,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: 1,
-  },
-  cancel: { alignItems: "center", paddingTop: spacing.lg },
+  label: { fontWeight: "700", fontSize: typography.label },
   footer: { borderTopWidth: 1, padding: spacing.lg },
-  save: {
-    height: 56,
-    borderRadius: radius.lg,
-    alignItems: "center",
-    justifyContent: "center",
+  footerInner: {
+    gap: spacing.sm,
+    width: "100%",
+    maxWidth: layout.formMaxWidth,
+    alignSelf: "center",
   },
-  saveText: { color: "#FFF", fontWeight: "800", fontSize: 16 },
 });

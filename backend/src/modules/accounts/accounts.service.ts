@@ -26,6 +26,18 @@ export class AccountsService {
     });
   }
 
+  /** Visible to the owner and, through readAccess, to family/share readers. */
+  async getVisible(userId: string, id: string) {
+    const access = await readAccess(this.prisma, userId);
+    const account = await this.prisma.account.findFirst({
+      where: { id, AND: [accountAccessWhere(access)] },
+      include: { user: { select: { id: true, name: true } } },
+    });
+    if (!account) throw new NotFoundException('Conta não encontrada.');
+    return account;
+  }
+
+  /** Owner-only lookup, used by every write path. */
   async get(userId: string, id: string) {
     const account = await this.prisma.account.findFirst({
       where: { id, userId },
@@ -69,7 +81,12 @@ export class AccountsService {
     await this.get(userId, id);
     const safe = { ...dto };
     delete safe.initialBalance;
-    return this.prisma.account.update({ where: { id }, data: safe });
+    const result = await this.prisma.account.updateMany({
+      where: { id, userId },
+      data: safe,
+    });
+    if (!result.count) throw new NotFoundException('Conta não encontrada.');
+    return this.get(userId, id);
   }
 
   async deactivate(userId: string, id: string) {
@@ -79,8 +96,8 @@ export class AccountsService {
         'Transfira ou ajuste o saldo para zero antes de desativar a conta.',
       );
     }
-    await this.prisma.account.update({
-      where: { id },
+    await this.prisma.account.updateMany({
+      where: { id, userId },
       data: { active: false },
     });
     return { success: true };

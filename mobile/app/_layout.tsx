@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { AppProviders } from "../src/providers/app-providers";
 import { useAuth } from "../src/providers/auth-provider";
+import { BiometricGate } from "../src/components/biometric-gate";
 import { LoadingState } from "../src/components/screen-state";
 import { demoMode } from "../src/services/supabase";
 import { useTheme } from "../src/theme/theme-provider";
@@ -28,6 +29,7 @@ function Navigation() {
         <Stack.Screen name="index" />
         <Stack.Screen name="onboarding" />
         <Stack.Screen name="join" />
+        <Stack.Screen name="reset-password" />
         <Stack.Protected guard={!session && !demoMode}>
           <Stack.Screen name="(auth)" />
         </Stack.Protected>
@@ -41,6 +43,9 @@ function Navigation() {
             name="ai"
             options={{ presentation: "modal", animation: "slide_from_bottom" }}
           />
+          <Stack.Screen name="month" />
+          <Stack.Screen name="import" />
+          <Stack.Screen name="statement/[id]" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="settings/[section]" />
           <Stack.Screen name="transaction/[id]" />
@@ -53,7 +58,9 @@ function Navigation() {
 export default function RootLayout() {
   return (
     <AppProviders>
-      <Navigation />
+      <BiometricGate>
+        <Navigation />
+      </BiometricGate>
     </AppProviders>
   );
 }

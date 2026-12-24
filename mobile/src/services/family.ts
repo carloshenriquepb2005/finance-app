@@ -18,7 +18,12 @@ export type Family = {
   memberId: string;
   members: FamilyMember[];
 };
-export type AccountItem = { id: string; name: string; user?: Owner };
+export type AccountItem = {
+  id: string;
+  name: string;
+  type?: string;
+  user?: Owner;
+};
 export type CategoryItem = {
   id: string;
   name: string;
@@ -66,7 +71,7 @@ export function useAccounts(scope: Scope = "mine") {
     queryKey: ["accounts", scope],
     queryFn: () =>
       demoMode
-        ? Promise.resolve(demoOptions.accounts)
+        ? Promise.resolve<AccountItem[]>(demoOptions.accounts)
         : api<AccountItem[]>(`/accounts?scope=${scope}`),
   });
 }
@@ -76,7 +81,7 @@ export function useCards(scope: Scope = "mine") {
     queryKey: ["credit-cards", scope],
     queryFn: () =>
       demoMode
-        ? Promise.resolve(demoCards)
+        ? Promise.resolve<CardItem[]>(demoCards)
         : api<CardItem[]>(`/credit-cards?scope=${scope}`),
   });
 }
@@ -86,19 +91,9 @@ export function useCategories() {
     queryKey: ["categories"],
     queryFn: () =>
       demoMode
-        ? Promise.resolve(demoOptions.categories)
+        ? Promise.resolve<CategoryItem[]>(demoOptions.categories)
         : api<CategoryItem[]>("/categories"),
   });
 }
 
-/** Local calendar date; toISOString() would jump to tomorrow in the Brazilian evening. */
-export function localDate(date = new Date()) {
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-/** Database dates arrive as UTC midnight; formatting them locally would show the previous day. */
-export function formatDate(value: string) {
-  const [year, month, day] = value.slice(0, 10).split("-");
-  return `${day}/${month}/${year}`;
-}
+export { formatDate, localDate } from "../utils/date";

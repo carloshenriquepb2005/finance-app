@@ -19,6 +19,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-notifications",
       { color: "#5B5CE2", defaultChannel: "financial-reminders" },
     ],
+    // O Android bloqueia HTTP sem TLS; só liberamos quando a API é http:// (rede local).
+    [
+      "expo-build-properties",
+      {
+        android: {
+          usesCleartextTraffic: (process.env.EXPO_PUBLIC_API_URL ?? "").startsWith("http://"),
+        },
+      },
+    ],
   ],
   experiments: { typedRoutes: true },
   android: {

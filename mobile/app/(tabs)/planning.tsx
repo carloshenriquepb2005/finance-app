@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -13,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ErrorState, LoadingState } from "../../src/components/screen-state";
+import { confirmAction } from "../../src/components/ui";
 import { SurfaceCard } from "../../src/components/surface-card";
 import { demoBudgets, demoGoals } from "../../src/constants/demo";
 import { api } from "../../src/services/api";
@@ -20,16 +20,18 @@ import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
 import { radius, spacing } from "../../src/theme/tokens";
 import type { Budget, FinancialGoal } from "../../src/types/api";
-import { formatCurrency } from "../../src/utils/currency";
+import { formatCurrency, parseMoneyInput } from "../../src/utils/currency";
+import { localMonth } from "../../src/utils/date";
 
-const now = new Date();
-const currentMonth = new Date(
-  Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-);
+/** First day of the person's current month, recomputed on every render. */
+function monthStart() {
+  return new Date(`${localMonth()}-01T00:00:00.000Z`);
+}
 
 export default function PlanningScreen() {
   const { colors } = useTheme();
   const client = useQueryClient();
+  const currentMonth = monthStart();
   const [modal, setModal] = useState<"budget" | "goal" | "contribution" | null>(
     null,
   );
@@ -63,7 +65,7 @@ export default function PlanningScreen() {
   const mutation = useMutation({
     mutationFn: async () => {
       if (demoMode) return;
-      const normalizedAmount = amount.replace(",", ".");
+      const normalizedAmount = parseMoneyInput(amount);
       if (modal === "budget")
         return api("/budgets", {
           method: "POST",
@@ -135,16 +137,21 @@ export default function PlanningScreen() {
         </Text>
         <View style={styles.sectionHeader}>
           <Text style={[styles.section, { color: colors.text }]}>
-            Orçamentos
+            Limites de gastos
           </Text>
-          <Pressable onPress={() => setModal("budget")}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Criar limite de gastos"
+            hitSlop={10}
+            onPress={() => setModal("budget")}
+          >
             <Ionicons name="add-circle" size={27} color={colors.primary} />
           </Pressable>
         </View>
         {(budgets.data ?? []).length === 0 ? (
           <SurfaceCard>
             <Text style={{ color: colors.textMuted }}>
-              Nenhum orçamento criado para este mês.
+              Nenhum limite de gastos criado para este mês.
             </Text>
           </SurfaceCard>
         ) : (
@@ -174,21 +181,13 @@ export default function PlanningScreen() {
                         {budget.percentage}%
                       </Text>
                       <Pressable
-                        accessibilityLabel={`Excluir orçamento de ${budget.category.name}`}
+                        accessibilityLabel={`Excluir limite de gastos de ${budget.category.name}`}
                         disabled={removeBudget.isPending}
                         hitSlop={10}
                         onPress={() =>
-                          Alert.alert(
-                            "Excluir orçamento?",
-                            "Esta ação não exclui suas movimentações.",
-                            [
-                              { text: "Cancelar", style: "cancel" },
-                              {
-                                text: "Excluir",
-                                style: "destructive",
-                                onPress: () => removeBudget.mutate(budget.id),
-                              },
-                            ],
+                          confirmAction(
+                            "Excluir este limite de gastos? Seus lançamentos não serão apagados.",
+                            () => removeBudget.mutate(budget.id),
                           )
                         }
                       >
@@ -220,7 +219,12 @@ export default function PlanningScreen() {
         )}
         <View style={styles.sectionHeader}>
           <Text style={[styles.section, { color: colors.text }]}>Metas</Text>
-          <Pressable onPress={() => setModal("goal")}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Criar meta"
+            hitSlop={10}
+            onPress={() => setModal("goal")}
+          >
             <Ionicons name="add-circle" size={27} color={colors.primary} />
           </Pressable>
         </View>
@@ -307,7 +311,7 @@ export default function PlanningScreen() {
           >
             <Text style={[styles.modalTitle, { color: colors.text }]}>
               {modal === "budget"
-                ? "Novo orçamento"
+                ? "Novo limite de gastos"
                 : modal === "goal"
                   ? "Nova meta"
                   : "Adicionar valor à meta"}
@@ -392,7 +396,7 @@ export default function PlanningScreen() {
               <Pressable
                 disabled={
                   mutation.isPending ||
-                  Number(amount.replace(",", ".")) <= 0 ||
+                  !/[1-9]/.test(parseMoneyInput(amount)) ||
                   (modal === "budget" && !categoryId) ||
                   (modal === "goal" && name.trim().length < 2)
                 }

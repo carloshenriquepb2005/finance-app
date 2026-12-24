@@ -15,6 +15,17 @@ export const layout = {
   formMaxWidth: 640,
   sidebarWidth: 232,
 } as const;
+/** Nothing in the app is smaller than caption. */
+export const typography = {
+  caption: 13,
+  label: 14,
+  body: 16,
+  bodyStrong: 16,
+  title: 20,
+  headline: 24,
+  display: 34,
+} as const;
+export const touch = { min: 48, chip: 44 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, xl: 20, pill: 999 } as const;
 
 export const lightColors = {
@@ -32,6 +43,8 @@ export const lightColors = {
   textMuted: "#71717A",
   border: "#E8E8ED",
   shadow: "#13131A",
+  overlay: "rgba(0,0,0,0.45)",
+  warningSoft: "#FEF3DC",
 } as const;
 
 export const darkColors = {
@@ -49,6 +62,8 @@ export const darkColors = {
   textMuted: "#A6A7B0",
   border: "#292B34",
   shadow: "#000000",
+  overlay: "rgba(0,0,0,0.6)",
+  warningSoft: "#3F3115",
 } as const;
 
 export type AppColors = typeof lightColors | typeof darkColors;

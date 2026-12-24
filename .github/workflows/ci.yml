@@ -21,6 +21,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run db:generate
+        if: matrix.workspace == 'backend'
+        working-directory: backend
+        env:
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
       - run: npm run lint -w ${{ matrix.workspace }}
       - run: npm run typecheck -w ${{ matrix.workspace }}
       - run: npm test -w ${{ matrix.workspace }}

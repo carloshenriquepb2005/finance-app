@@ -28,25 +28,26 @@ export class GoalsService {
     });
   }
   async contribute(userId: string, id: string, dto: ContributeGoalDto) {
-    const goal = await this.prisma.financialGoal.findFirst({
-      where: { id, userId, status: GoalStatus.ACTIVE },
-    });
-    if (!goal) throw new NotFoundException('Meta ativa não encontrada.');
     const amount = new Prisma.Decimal(dto.amount);
     return this.prisma.$transaction(async (tx) => {
+      const goal = await tx.financialGoal.findFirst({
+        where: { id, userId, status: GoalStatus.ACTIVE },
+      });
+      if (!goal) throw new NotFoundException('Meta ativa não encontrada.');
       const contribution = await tx.goalContribution.create({
         data: { goalId: id, amount, date: dto.date, note: dto.note },
       });
-      const nextAmount = goal.currentAmount.plus(amount);
-      await tx.financialGoal.update({
-        where: { id },
-        data: {
-          currentAmount: { increment: amount },
-          status: nextAmount.greaterThanOrEqualTo(goal.targetAmount)
-            ? GoalStatus.COMPLETED
-            : GoalStatus.ACTIVE,
-        },
+      // The row returned by the increment already holds the new total, so a
+      // concurrent contribution cannot make us decide on a stale amount.
+      const updated = await tx.financialGoal.update({
+        where: { id, userId },
+        data: { currentAmount: { increment: amount } },
       });
+      if (updated.currentAmount.greaterThanOrEqualTo(updated.targetAmount))
+        await tx.financialGoal.updateMany({
+          where: { id, userId },
+          data: { status: GoalStatus.COMPLETED },
+        });
       await tx.auditEvent.create({
         data: {
           userId,

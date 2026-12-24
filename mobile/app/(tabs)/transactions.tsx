@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -33,6 +33,7 @@ import { useTheme } from "../../src/theme/theme-provider";
 import { layout, radius, spacing } from "../../src/theme/tokens";
 import type { Transaction } from "../../src/types/api";
 import { formatCurrency } from "../../src/utils/currency";
+import { lastDayOf, localMonth, monthLabel, shiftMonth } from "../../src/utils/date";
 
 const t = copy.filters;
 type Page = { items: Transaction[]; nextCursor?: string | null };
@@ -42,14 +43,6 @@ type Filters = Partial<
     string
   >
 >;
-
-function monthLabel(month: Date) {
-  return month.toLocaleDateString("pt-BR", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
 
 function useDebounced(value: string) {
   const [debounced, setDebounced] = useState(value);
@@ -67,7 +60,8 @@ export default function TransactionsScreen() {
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState<Scope>("mine");
   const [filters, setFilters] = useState<Filters>({});
-  const [month, setMonth] = useState<Date | null>(null);
+  // "YYYY-MM", or null for "all months".
+  const [month, setMonth] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const family = useFamily();
   const accounts = useAccounts(scope);
@@ -80,15 +74,14 @@ export default function TransactionsScreen() {
   const term = useDebounced(search.trim());
   if (term) params.set("search", term);
   if (month) {
-    const last = new Date(
-      Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0),
-    );
-    params.set("from", month.toISOString().slice(0, 10));
-    params.set("to", last.toISOString().slice(0, 10));
+    params.set("from", `${month}-01`);
+    params.set("to", lastDayOf(month));
   }
   const key = params.toString();
   const query = useInfiniteQuery({
     queryKey: ["transactions", key],
+    // Keeps the old list on screen while typing, so the search box keeps focus.
+    placeholderData: keepPreviousData,
     initialPageParam: null as string | null,
     getNextPageParam: (page: Page) => page.nextCursor ?? undefined,
     queryFn: ({ pageParam }): Promise<Page> =>
@@ -105,17 +98,11 @@ export default function TransactionsScreen() {
       ...current,
       [field]: current[field] === value ? undefined : value,
     }));
+  // One month per tap; from "all months" the first tap goes to the current one.
   const shift = (delta: number) =>
-    setMonth((current) => {
-      const base = current ?? new Date();
-      return new Date(
-        Date.UTC(
-          base.getUTCFullYear(),
-          base.getUTCMonth() + (current ? delta : 0),
-          1,
-        ),
-      );
-    });
+    setMonth((current) =>
+      current ? shiftMonth(current, delta) : shiftMonth(localMonth(), delta),
+    );
   const groups: { field: keyof Filters; label: string; options: Option[] }[] = [
     ...(scope === "family" && family.data?.family
       ? [

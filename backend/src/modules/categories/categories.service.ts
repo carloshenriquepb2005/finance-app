@@ -26,8 +26,8 @@ export class CategoriesService {
     });
     if (!category)
       throw new NotFoundException('Categoria personalizada não encontrada.');
-    await this.prisma.category.update({
-      where: { id },
+    await this.prisma.category.updateMany({
+      where: { id, userId, isDefault: false },
       data: { active: false },
     });
     return { success: true };

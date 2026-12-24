@@ -22,7 +22,7 @@ const pages = [
   {
     icon: "wallet-outline" as const,
     title: "Controle sem complicação",
-    body: "Receitas, despesas e saldo organizados em um só lugar.",
+    body: "Entradas, gastos e saldo organizados em um só lugar.",
   },
   {
     icon: "pie-chart-outline" as const,
@@ -32,7 +32,7 @@ const pages = [
   {
     icon: "flag-outline" as const,
     title: "Alcance seus objetivos",
-    body: "Planeje orçamentos e acompanhe cada progresso.",
+    body: "Planeje limites de gastos e acompanhe cada progresso.",
   },
 ];
 

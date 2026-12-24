@@ -20,8 +20,19 @@ export class TransfersService {
   async create(userId: string, dto: CreateTransferDto) {
     if (dto.sourceAccountId === dto.destinationAccountId)
       throw new BadRequestException('Escolha duas contas diferentes.');
+    return this.prisma.$transaction((tx) => this.createInTx(tx, userId, dto));
+  }
+
+  /** Same as create but joins the caller's database transaction. */
+  async createInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    dto: CreateTransferDto,
+  ) {
+    if (dto.sourceAccountId === dto.destinationAccountId)
+      throw new BadRequestException('Escolha duas contas diferentes.');
     const amount = new Prisma.Decimal(dto.amount);
-    const accounts = await this.prisma.account.findMany({
+    const accounts = await tx.account.findMany({
       where: {
         userId,
         active: true,
@@ -32,58 +43,55 @@ export class TransfersService {
     if (accounts.length !== 2)
       throw new BadRequestException('Conta de origem ou destino inválida.');
     const transferGroupId = randomUUID();
-
-    return this.prisma.$transaction(async (tx) => {
-      const [debit, credit] = await Promise.all([
-        tx.transaction.create({
-          data: {
-            userId,
-            accountId: dto.sourceAccountId,
-            type: TransactionType.TRANSFER,
-            transferDirection: TransferDirection.DEBIT,
-            transferGroupId,
-            amount,
-            description: dto.description,
-            notes: dto.notes,
-            transactionDate: dto.transactionDate,
-            status: TransactionStatus.PAID,
-            paidAt: new Date(),
-          },
-        }),
-        tx.transaction.create({
-          data: {
-            userId,
-            accountId: dto.destinationAccountId,
-            type: TransactionType.TRANSFER,
-            transferDirection: TransferDirection.CREDIT,
-            transferGroupId,
-            amount,
-            description: dto.description,
-            notes: dto.notes,
-            transactionDate: dto.transactionDate,
-            status: TransactionStatus.PAID,
-            paidAt: new Date(),
-          },
-        }),
-      ]);
-      await tx.account.update({
-        where: { id: dto.sourceAccountId },
-        data: { currentBalance: { decrement: amount } },
-      });
-      await tx.account.update({
-        where: { id: dto.destinationAccountId },
-        data: { currentBalance: { increment: amount } },
-      });
-      await tx.auditEvent.create({
+    const [debit, credit] = await Promise.all([
+      tx.transaction.create({
         data: {
           userId,
-          event: 'TRANSFER_CREATED',
-          entityType: 'Transfer',
-          entityId: transferGroupId,
+          accountId: dto.sourceAccountId,
+          type: TransactionType.TRANSFER,
+          transferDirection: TransferDirection.DEBIT,
+          transferGroupId,
+          amount,
+          description: dto.description,
+          notes: dto.notes,
+          transactionDate: dto.transactionDate,
+          status: TransactionStatus.PAID,
+          paidAt: new Date(),
         },
-      });
-      return { id: transferGroupId, debit, credit };
+      }),
+      tx.transaction.create({
+        data: {
+          userId,
+          accountId: dto.destinationAccountId,
+          type: TransactionType.TRANSFER,
+          transferDirection: TransferDirection.CREDIT,
+          transferGroupId,
+          amount,
+          description: dto.description,
+          notes: dto.notes,
+          transactionDate: dto.transactionDate,
+          status: TransactionStatus.PAID,
+          paidAt: new Date(),
+        },
+      }),
+    ]);
+    await tx.account.updateMany({
+      where: { id: dto.sourceAccountId, userId },
+      data: { currentBalance: { decrement: amount } },
     });
+    await tx.account.updateMany({
+      where: { id: dto.destinationAccountId, userId },
+      data: { currentBalance: { increment: amount } },
+    });
+    await tx.auditEvent.create({
+      data: {
+        userId,
+        event: 'TRANSFER_CREATED',
+        entityType: 'Transfer',
+        entityId: transferGroupId,
+      },
+    });
+    return { id: transferGroupId, debit, credit };
   }
 
   async remove(userId: string, transferGroupId: string) {
@@ -108,12 +116,12 @@ export class TransfersService {
       });
       if (deleted.count !== 2)
         throw new ConflictException('Esta transferência já foi excluída.');
-      await tx.account.update({
-        where: { id: debitAccountId },
+      await tx.account.updateMany({
+        where: { id: debitAccountId, userId },
         data: { currentBalance: { increment: debit.amount } },
       });
-      await tx.account.update({
-        where: { id: creditAccountId },
+      await tx.account.updateMany({
+        where: { id: creditAccountId, userId },
         data: { currentBalance: { decrement: credit.amount } },
       });
       await tx.auditEvent.create({

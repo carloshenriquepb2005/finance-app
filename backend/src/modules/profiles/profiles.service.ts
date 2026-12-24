@@ -59,6 +59,14 @@ export class ProfilesService {
       throw new ServiceUnavailableException(
         'Exclusão de conta ainda não foi configurada no servidor.',
       );
+    // Rows that block the profile cascade (RESTRICT) go first, all in one
+    // transaction, before the identity is removed.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.transaction.deleteMany({ where: { userId } });
+      await tx.budget.deleteMany({ where: { userId } });
+      await tx.recurringTransaction.deleteMany({ where: { userId } });
+      await tx.profile.deleteMany({ where: { id: userId } });
+    });
     const response = await fetch(
       `${url.replace(/\/$/, '')}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
       {
@@ -70,7 +78,6 @@ export class ProfilesService {
       throw new ServiceUnavailableException(
         'Não foi possível excluir a identidade da conta. Tente novamente.',
       );
-    await this.prisma.profile.deleteMany({ where: { id: userId } });
     return { success: true };
   }
 }

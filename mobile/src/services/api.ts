@@ -42,3 +42,25 @@ export async function apiFile(path: string): Promise<Blob> {
   }
   return response.blob();
 }
+
+/** Multipart upload: the browser or runtime sets the boundary header itself. */
+export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  const { data } = await supabase.auth.getSession();
+  const response = await fetch(`${apiUrl}/v1${path}`, {
+    method: "POST",
+    headers: data.session
+      ? { Authorization: `Bearer ${data.session.access_token}` }
+      : {},
+    body: form,
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      message?: string | string[];
+    } | null;
+    const message = Array.isArray(body?.message)
+      ? body?.message.join(" ")
+      : body?.message;
+    throw new Error(message ?? "Não conseguimos enviar o arquivo.");
+  }
+  return response.json() as Promise<T>;
+}

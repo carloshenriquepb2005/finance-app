@@ -1,47 +1,56 @@
-import { copy } from "../../src/i18n/family";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { demoProfile } from "../../src/constants/demo";
+import { nav } from "../../src/i18n/nav";
 import { useAuth } from "../../src/providers/auth-provider";
 import { api } from "../../src/services/api";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme, type ThemePreference } from "../../src/theme/theme-provider";
-import { radius, spacing } from "../../src/theme/tokens";
+import {
+  layout,
+  radius,
+  spacing,
+  touch,
+  typography,
+} from "../../src/theme/tokens";
 import type { Profile } from "../../src/types/api";
 
 type MenuItem = {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
-  section?: "account" | "security" | "export" | "help";
-  notifications?: boolean;
+  href: Href;
 };
 
 const menu: MenuItem[] = [
-  { icon: "person-outline" as const, label: "Minha conta", section: "account" },
+  { icon: "pie-chart-outline", label: nav.more.planning, href: "/(tabs)/planning" },
+  { icon: "card-outline", label: nav.more.cards, href: "/(tabs)/cards" },
+  { icon: "people-outline", label: nav.more.family, href: "/(tabs)/family" },
   {
-    icon: "notifications-outline" as const,
-    label: "Notificações",
-    notifications: true,
+    icon: "wallet-outline",
+    label: nav.more.accounts,
+    href: { pathname: "/settings/[section]", params: { section: "account" } },
+  },
+  { icon: "notifications-outline", label: nav.more.notifications, href: "/notifications" },
+  {
+    icon: "shield-checkmark-outline",
+    label: nav.more.security,
+    href: { pathname: "/settings/[section]", params: { section: "security" } },
   },
   {
-    icon: "shield-checkmark-outline" as const,
-    label: "Segurança e biometria",
-    section: "security",
+    icon: "download-outline",
+    label: nav.more.export,
+    href: { pathname: "/settings/[section]", params: { section: "export" } },
   },
   {
-    icon: "download-outline" as const,
-    label: "Exportar dados",
-    section: "export",
-  },
-  {
-    icon: "help-circle-outline" as const,
-    label: "Ajuda e suporte",
-    section: "help",
+    icon: "help-circle-outline",
+    label: nav.more.help,
+    href: { pathname: "/settings/[section]", params: { section: "help" } },
   },
 ];
+
 export default function ProfileScreen() {
   const { colors, preference, setPreference } = useTheme();
   const { signOut } = useAuth();
@@ -50,17 +59,17 @@ export default function ProfileScreen() {
     queryFn: () =>
       demoMode ? Promise.resolve(demoProfile) : api<Profile>("/profile"),
   });
-  const displayName = profile.data?.name ?? "Sua conta";
+  const displayName = profile.data?.name ?? nav.more.fallbackName;
   const initials = displayName
     .split(" ")
     .slice(0, 2)
-    .map((part) => part[0])
+    .map((part) => part[0] ?? "")
     .join("")
     .toUpperCase();
   const themes: { value: ThemePreference; label: string }[] = [
-    { value: "light", label: "Claro" },
-    { value: "dark", label: "Escuro" },
-    { value: "system", label: "Sistema" },
+    { value: "light", label: nav.more.themeLight },
+    { value: "dark", label: nav.more.themeDark },
+    { value: "system", label: nav.more.themeSystem },
   ];
   return (
     <SafeAreaView
@@ -68,26 +77,70 @@ export default function ProfileScreen() {
       style={{ flex: 1, backgroundColor: colors.background }}
     >
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.title, { color: colors.text }]}>Perfil</Text>
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, { color: colors.text }]}
+        >
+          {nav.more.title}
+        </Text>
         <View style={styles.profile}>
           <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
-            <Text style={styles.avatarText}>{initials}</Text>
+            <Text style={[styles.avatarText, { color: colors.onPrimary }]}>
+              {initials}
+            </Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[styles.name, { color: colors.text }]}>
               {displayName}
             </Text>
-            <Text style={{ color: colors.textMuted, marginTop: 3 }}>
-              {profile.data?.email ?? "Carregando dados…"}
+            <Text style={{ color: colors.textMuted, marginTop: 3, fontSize: typography.label }}>
+              {profile.data?.email ?? nav.more.loadingProfile}
             </Text>
           </View>
-          
         </View>
-        
+        <View
+          style={[
+            styles.menu,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          {menu.map((item, index) => (
+            <Pressable
+              key={item.label}
+              accessibilityRole="button"
+              onPress={() => router.push(item.href)}
+              style={[
+                styles.menuRow,
+                index < menu.length - 1 && {
+                  borderBottomColor: colors.border,
+                  borderBottomWidth: 1,
+                },
+              ]}
+            >
+              <Ionicons name={item.icon} size={22} color={colors.primary} />
+              <Text
+                style={{
+                  color: colors.text,
+                  flex: 1,
+                  fontWeight: "600",
+                  fontSize: typography.body,
+                }}
+              >
+                {item.label}
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.textMuted}
+              />
+            </Pressable>
+          ))}
+        </View>
         <Text style={[styles.section, { color: colors.textMuted }]}>
-          APARÊNCIA
+          {nav.more.appearance}
         </Text>
         <View
+          accessibilityRole="radiogroup"
           style={[
             styles.themeRow,
             { backgroundColor: colors.surface, borderColor: colors.border },
@@ -96,6 +149,8 @@ export default function ProfileScreen() {
           {themes.map((theme) => (
             <Pressable
               key={theme.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: preference === theme.value }}
               onPress={() => setPreference(theme.value)}
               style={[
                 styles.theme,
@@ -114,7 +169,7 @@ export default function ProfileScreen() {
                       ? colors.primary
                       : colors.textMuted,
                   fontWeight: "700",
-                  fontSize: 12,
+                  fontSize: typography.label,
                 }}
               >
                 {theme.label}
@@ -122,110 +177,49 @@ export default function ProfileScreen() {
             </Pressable>
           ))}
         </View>
-        <Text style={[styles.section, { color: colors.textMuted }]}>
-          CONFIGURAÇÕES
-        </Text>
-        <View
-          style={[
-            styles.menu,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          {(
-            [
-              {
-                label: copy.menu.family,
-                icon: "people-outline",
-                href: "/(tabs)/family",
-              },
-              {
-                label: copy.menu.cards,
-                icon: "card-outline",
-                href: "/(tabs)/cards",
-              },
-            ] as const
-          ).map((item) => (
-            <Pressable
-              key={item.href}
-              onPress={() => router.push(item.href)}
-              style={[
-                styles.menuRow,
-                { borderBottomColor: colors.border, borderBottomWidth: 1 },
-              ]}
-            >
-              <Ionicons name={item.icon} size={21} color={colors.primary} />
-              <Text style={{ color: colors.text, flex: 1, fontWeight: "600" }}>
-                {item.label}
-              </Text>
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={colors.textMuted}
-              />
-            </Pressable>
-          ))}
-          {menu.map((item, index) => (
-            <Pressable
-              key={item.label}
-              onPress={() => {
-                if (item.notifications) router.push("/notifications");
-                else if (item.section)
-                  router.push({
-                    pathname: "/settings/[section]",
-                    params: { section: item.section },
-                  });
-              }}
-              style={[
-                styles.menuRow,
-                index < menu.length - 1 && {
-                  borderBottomColor: colors.border,
-                  borderBottomWidth: 1,
-                },
-              ]}
-            >
-              <Ionicons name={item.icon} size={21} color={colors.primary} />
-              <Text style={{ color: colors.text, flex: 1, fontWeight: "600" }}>
-                {item.label}
-              </Text>
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={colors.textMuted}
-              />
-            </Pressable>
-          ))}
-        </View>
         <Pressable
+          accessibilityRole="button"
           onPress={() =>
             void signOut().then(() => router.replace("/(auth)/sign-in"))
           }
           style={styles.logout}
         >
-          <Ionicons name="log-out-outline" size={20} color={colors.danger} />
-          <Text style={{ color: colors.danger, fontWeight: "800" }}>
-            Sair da conta
-          </Text>
-        </Pressable>
-        <View>
+          <Ionicons name="log-out-outline" size={22} color={colors.danger} />
           <Text
             style={{
-              color: colors.textMuted,
-              fontSize: 11,
-              textAlign: "center",
-              marginTop: spacing.xl,
+              color: colors.danger,
+              fontWeight: "800",
+              fontSize: typography.body,
             }}
           >
-            Finora 1.0.0
+            {nav.more.signOut}
           </Text>
-        </View>
+        </Pressable>
+        <Text
+          style={{
+            color: colors.textMuted,
+            fontSize: typography.caption,
+            textAlign: "center",
+            marginTop: spacing.xl,
+          }}
+        >
+          Finora 1.0.0
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
+
 const styles = StyleSheet.create({
-  content: { padding: spacing.lg, paddingBottom: spacing.huge },
+  content: {
+    padding: spacing.lg,
+    paddingBottom: spacing.huge,
+    width: "100%",
+    maxWidth: layout.formMaxWidth,
+    alignSelf: "center",
+  },
   title: {
-    fontSize: 26,
+    fontSize: typography.headline + 2,
     fontWeight: "800",
     letterSpacing: -0.7,
     marginTop: spacing.md,
@@ -243,10 +237,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { color: "#FFF", fontWeight: "800", fontSize: 18 },
-  name: { fontWeight: "800", fontSize: 17 },
+  avatarText: { fontWeight: "800", fontSize: typography.title },
+  name: { fontWeight: "800", fontSize: typography.title },
   section: {
-    fontSize: 11,
+    fontSize: typography.caption,
     fontWeight: "800",
     letterSpacing: 1,
     marginTop: spacing.xl,
@@ -256,12 +250,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderWidth: 1,
     borderRadius: radius.lg,
-    padding: 4,
+    padding: spacing.xxs,
   },
   theme: {
     flex: 1,
+    minHeight: touch.min,
     alignItems: "center",
-    paddingVertical: 10,
+    justifyContent: "center",
     borderRadius: radius.md,
   },
   menu: {
@@ -271,13 +266,13 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   menuRow: {
-    minHeight: 57,
+    minHeight: 60,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
   },
   logout: {
-    height: 52,
+    minHeight: touch.min + 4,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

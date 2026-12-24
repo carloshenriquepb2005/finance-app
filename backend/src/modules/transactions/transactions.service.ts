@@ -83,42 +83,49 @@ export class TransactionsService {
   }
 
   async create(userId: string, dto: CreateTransactionDto) {
+    return this.prisma.$transaction((tx) => this.createInTx(tx, userId, dto));
+  }
+
+  /** Same as create but joins the caller's database transaction. */
+  async createInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    dto: CreateTransactionDto,
+  ) {
     this.assertManualType(dto.type);
     const status = dto.status ?? TransactionStatus.PAID;
     const amount = new Prisma.Decimal(dto.amount);
     await this.assertReferences(
+      tx,
       userId,
       dto.accountId,
       dto.categoryId,
       dto.type,
     );
-
-    return this.prisma.$transaction(async (tx) => {
-      const transaction = await tx.transaction.create({
-        data: {
-          ...dto,
-          userId,
-          amount,
-          status,
-          paidAt: status === TransactionStatus.PAID ? new Date() : null,
-        },
-      });
-      const effect = moneyEffect(dto.type, status, amount);
-      if (!effect.isZero())
-        await tx.account.update({
-          where: { id: dto.accountId },
-          data: { currentBalance: { increment: effect } },
-        });
-      await tx.auditEvent.create({
-        data: {
-          userId,
-          event: 'TRANSACTION_CREATED',
-          entityType: 'Transaction',
-          entityId: transaction.id,
-        },
-      });
-      return transaction;
+    const transaction = await tx.transaction.create({
+      data: {
+        ...dto,
+        userId,
+        amount,
+        status,
+        paidAt: status === TransactionStatus.PAID ? new Date() : null,
+      },
     });
+    const effect = moneyEffect(dto.type, status, amount);
+    if (!effect.isZero())
+      await tx.account.updateMany({
+        where: { id: dto.accountId, userId },
+        data: { currentBalance: { increment: effect } },
+      });
+    await tx.auditEvent.create({
+      data: {
+        userId,
+        event: 'TRANSACTION_CREATED',
+        entityType: 'Transaction',
+        entityId: transaction.id,
+      },
+    });
+    return transaction;
   }
 
   async update(userId: string, id: string, dto: UpdateTransactionDto) {
@@ -129,7 +136,7 @@ export class TransactionsService {
       );
     if (existing.creditCardId)
       throw new BadRequestException(
-        'Compras no cartão devem ser alteradas pelo fluxo da fatura.',
+        'Compras no cartão são editadas pela compra (PATCH /credit-cards/purchases/:id).',
       );
     if (!existing.accountId)
       throw new BadRequestException('Movimentação sem conta associada.');
@@ -142,9 +149,9 @@ export class TransactionsService {
     const amount = dto.amount
       ? new Prisma.Decimal(dto.amount)
       : existing.amount;
-    await this.assertReferences(userId, accountId, categoryId, type);
 
     return this.prisma.$transaction(async (tx) => {
+      await this.assertReferences(tx, userId, accountId, categoryId, type);
       // Matches only if nobody changed the balance-relevant fields since we
       // read them; otherwise the reversal below would use stale values.
       const claimed = await tx.transaction.updateMany({
@@ -158,12 +165,12 @@ export class TransactionsService {
         existing.amount,
       );
       if (!oldEffect.isZero())
-        await tx.account.update({
-          where: { id: existingAccountId },
+        await tx.account.updateMany({
+          where: { id: existingAccountId, userId },
           data: { currentBalance: { decrement: oldEffect } },
         });
       const updated = await tx.transaction.update({
-        where: { id },
+        where: { id, userId },
         data: {
           ...dto,
           amount,
@@ -175,8 +182,8 @@ export class TransactionsService {
       });
       const newEffect = moneyEffect(type, status, amount);
       if (!newEffect.isZero())
-        await tx.account.update({
-          where: { id: accountId },
+        await tx.account.updateMany({
+          where: { id: accountId, userId },
           data: { currentBalance: { increment: newEffect } },
         });
       await tx.auditEvent.create({
@@ -199,7 +206,7 @@ export class TransactionsService {
       );
     if (existing.creditCardId)
       throw new BadRequestException(
-        'Compras no cartão devem ser excluídas pelo fluxo da fatura.',
+        'Compras no cartão são excluídas pela compra (DELETE /credit-cards/purchases/:id).',
       );
     if (!existing.accountId)
       throw new BadRequestException('Movimentação sem conta associada.');
@@ -215,8 +222,8 @@ export class TransactionsService {
         existing.amount,
       );
       if (!effect.isZero())
-        await tx.account.update({
-          where: { id: accountId },
+        await tx.account.updateMany({
+          where: { id: accountId, userId },
           data: { currentBalance: { decrement: effect } },
         });
       await tx.auditEvent.create({
@@ -252,12 +259,13 @@ export class TransactionsService {
   }
 
   private async assertReferences(
+    db: Prisma.TransactionClient,
     userId: string,
     accountId: string,
     categoryId: string | undefined,
     type: TransactionType,
   ) {
-    const account = await this.prisma.account.findFirst({
+    const account = await db.account.findFirst({
       where: { id: accountId, userId, active: true },
       select: { id: true },
     });
@@ -268,7 +276,7 @@ export class TransactionsService {
         type === TransactionType.INCOME
           ? CategoryType.INCOME
           : CategoryType.EXPENSE;
-      const category = await this.prisma.category.findFirst({
+      const category = await db.category.findFirst({
         where: {
           id: categoryId,
           active: true,

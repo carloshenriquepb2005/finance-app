@@ -5,7 +5,6 @@ import * as LocalAuthentication from "expo-local-authentication";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
-  Alert,
   Linking,
   Platform,
   Pressable,
@@ -19,11 +18,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LoadingState } from "../../src/components/screen-state";
+import { useToast } from "../../src/components/toast";
+import { confirmAction } from "../../src/components/ui";
 import { useAuth } from "../../src/providers/auth-provider";
 import { api, apiFile } from "../../src/services/api";
 import { useTheme } from "../../src/theme/theme-provider";
 import { radius, spacing } from "../../src/theme/tokens";
 import type { Profile } from "../../src/types/api";
+import { formatCurrency, parseMoneyInput } from "../../src/utils/currency";
 import { goBackOr } from "../../src/utils/navigation";
 
 const titles: Record<string, string> = {
@@ -68,6 +70,8 @@ function AccountSettings() {
   const { colors } = useTheme();
   const { signOut } = useAuth();
   const client = useQueryClient();
+  const toast = useToast();
+  const [deleteText, setDeleteText] = useState("");
   const profile = useQuery({
     queryKey: ["profile"],
     queryFn: () => api<Profile>("/profile"),
@@ -95,7 +99,7 @@ function AccountSettings() {
     onSuccess: (data) => {
       client.setQueryData(["profile"], data);
       setName(data.name);
-      Alert.alert("Dados atualizados");
+      toast("Dados atualizados ✓");
     },
   });
   const remove = useMutation({
@@ -116,7 +120,7 @@ function AccountSettings() {
         body: JSON.stringify({
           name: accountName.trim(),
           type: "CHECKING",
-          initialBalance: initialBalance.replace(",", "."),
+          initialBalance: parseMoneyInput(initialBalance) || "0.00",
           color: "#5B5CE2",
           icon: "wallet",
         }),
@@ -193,23 +197,15 @@ function AccountSettings() {
               {account.name}
             </Text>
             <Text style={{ color: colors.textMuted }}>
-              {account.currentBalance}
+              {formatCurrency(account.currentBalance)}
             </Text>
           </View>
           <Pressable
             accessibilityLabel={`Desativar ${account.name}`}
             onPress={() =>
-              Alert.alert(
-                "Desativar conta?",
-                "A conta precisa estar com saldo zero.",
-                [
-                  { text: "Cancelar", style: "cancel" },
-                  {
-                    text: "Desativar",
-                    style: "destructive",
-                    onPress: () => deactivateAccount.mutate(account.id),
-                  },
-                ],
+              confirmAction(
+                "Desativar esta conta? Ela precisa estar com saldo zero.",
+                () => deactivateAccount.mutate(account.id),
               )
             }
           >
@@ -252,26 +248,41 @@ function AccountSettings() {
         onPress={() => createAccount.mutate()}
         disabled={
           accountName.trim().length < 2 ||
-          Number(initialBalance.replace(",", ".")) < 0 ||
+          (initialBalance.trim() !== "" && parseMoneyInput(initialBalance) === "") ||
           createAccount.isPending
         }
       />
+      <Text style={{ color: colors.textMuted }}>
+        Para excluir sua conta, digite EXCLUIR no campo abaixo.
+      </Text>
+      <TextInput
+        accessibilityLabel="Digite EXCLUIR para confirmar"
+        autoCapitalize="characters"
+        value={deleteText}
+        onChangeText={setDeleteText}
+        placeholder="EXCLUIR"
+        placeholderTextColor={colors.textMuted}
+        style={[
+          styles.input,
+          { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface },
+        ]}
+      />
       <Pressable
+        accessibilityRole="button"
+        disabled={deleteText.trim().toUpperCase() !== "EXCLUIR" || remove.isPending}
         onPress={() =>
-          Alert.alert(
-            "Excluir conta definitivamente?",
-            "Todos os seus dados financeiros serão apagados e esta ação não pode ser desfeita.",
-            [
-              { text: "Cancelar", style: "cancel" },
-              {
-                text: "Excluir definitivamente",
-                style: "destructive",
-                onPress: () => remove.mutate(),
-              },
-            ],
+          confirmAction(
+            "Excluir a conta definitivamente? Todos os seus dados financeiros serão apagados e isso não pode ser desfeito.",
+            () => remove.mutate(),
           )
         }
-        style={[styles.dangerButton, { borderColor: colors.danger }]}
+        style={[
+          styles.dangerButton,
+          {
+            borderColor: colors.danger,
+            opacity: deleteText.trim().toUpperCase() === "EXCLUIR" ? 1 : 0.5,
+          },
+        ]}
       >
         <Text style={{ color: colors.danger, fontWeight: "800" }}>
           Excluir minha conta
@@ -352,7 +363,7 @@ function ExportSettings() {
           "finora-transactions.csv",
         );
       else
-        await Share.share({ title: "Movimentações Finora", message: content });
+        await Share.share({ title: "Lançamentos Finora", message: content });
       setMessage("Exportação concluída.");
     } catch (error) {
       setMessage(
@@ -388,7 +399,7 @@ function ExportSettings() {
         conta.
       </Text>
       <ActionButton
-        label="Exportar movimentações (CSV)"
+        label="Exportar lançamentos (CSV)"
         icon="document-text-outline"
         disabled={busy}
         onPress={() => void csv()}
@@ -425,9 +436,9 @@ function HelpSettings() {
         Como posso ajudar?
       </Text>
       <Text style={{ color: colors.textMuted, lineHeight: 22 }}>
-        Adicione receitas e despesas pelo botão central. Toque em uma
-        movimentação para editar, duplicar ou excluir. Em Planejamento, use o
-        botão + para criar metas e orçamentos.
+        Para lançar um gasto, uma entrada ou o que guardou, toque no botão + do
+        meio. Toque em um lançamento para editar, duplicar ou excluir. Em
+        Planejar, use o botão + para criar metas e limites de gastos.
       </Text>
       <ActionButton
         label="Falar com o suporte"

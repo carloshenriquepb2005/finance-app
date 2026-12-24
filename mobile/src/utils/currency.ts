@@ -13,3 +13,74 @@ export function parseCurrencyInput(input: string) {
   const digits = input.replace(/\D/g, "");
   return (Number(digits || "0") / 100).toFixed(2);
 }
+
+/**
+ * Reads what a person types as an amount: "1.500,00", "1500", "1,5", "80".
+ * Returns a decimal string with 2 places ("1500.00"), or "" when there is no
+ * valid value. Works on the digits as text, never on floats.
+ */
+export function parseMoneyInput(input: string): string {
+  const text = input.replace(/[^\d,.]/g, "");
+  if (!/\d/.test(text)) return "";
+  const lastComma = text.lastIndexOf(",");
+  const lastDot = text.lastIndexOf(".");
+  let integer: string;
+  let fraction = "";
+  if (lastComma >= 0 && lastDot >= 0) {
+    const decimalAt = Math.max(lastComma, lastDot);
+    integer = text.slice(0, decimalAt).replace(/[.,]/g, "");
+    fraction = text.slice(decimalAt + 1).replace(/[.,]/g, "");
+  } else if (lastComma >= 0) {
+    integer = text.slice(0, lastComma).replace(/[.,]/g, "");
+    fraction = text.slice(lastComma + 1).replace(/[.,]/g, "");
+  } else if (lastDot >= 0) {
+    // "1.500" and "1.500.000" are thousands; "12.5" and "12.50" are decimals.
+    if (/^\d{1,3}(\.\d{3})+$/.test(text)) integer = text.replace(/\./g, "");
+    else {
+      integer = text.slice(0, lastDot).replace(/\./g, "");
+      fraction = text.slice(lastDot + 1);
+    }
+  } else integer = text;
+  integer = integer.replace(/^0+(?=\d)/, "") || "0";
+  if (integer.length > 15) return "";
+  return `${integer}.${(fraction + "00").slice(0, 2)}`;
+}
+
+/** Decimal string from the API -> what the input shows ("1500.5" -> "1.500,50"). */
+export function toMoneyInput(value: string | number | null | undefined) {
+  if (value === null || value === undefined || value === "") return "";
+  const parsed = parseMoneyInput(String(value));
+  if (!parsed) return "";
+  const [integer = "0", fraction = "00"] = parsed.split(".");
+  return `${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${fraction}`;
+}
+
+/** Adds decimal strings exactly, in cents. */
+export function sumMoney(values: (string | number | null | undefined)[]) {
+  let cents = 0n;
+  for (const value of values) {
+    const parsed = value === null || value === undefined ? "" : parseMoneyInput(String(value));
+    if (!parsed) continue;
+    const [integer = "0", fraction = "0"] = parsed.split(".");
+    cents += BigInt(integer) * 100n + BigInt(fraction);
+  }
+  const text = cents.toString().padStart(3, "0");
+  return `${text.slice(0, -2)}.${text.slice(-2)}`;
+}
+
+function toCents(value: string) {
+  const negative = value.startsWith("-");
+  const parsed = parseMoneyInput(value);
+  if (!parsed) return 0n;
+  const [integer = "0", fraction = "0"] = parsed.split(".");
+  const cents = BigInt(integer) * 100n + BigInt(fraction);
+  return negative ? -cents : cents;
+}
+
+/** first - others, exactly, as a signed decimal string ("-12.30"). */
+export function subtractMoney(first: string, ...others: string[]) {
+  const cents = others.reduce((acc, value) => acc - toCents(value), toCents(first));
+  const negative = cents < 0n;
+  const text = (negative ? -cents : cents).toString().padStart(3, "0");
+  return `${negative ? "-" : ""}${text.slice(0, -2)}.${text.slice(-2)}`;
+}

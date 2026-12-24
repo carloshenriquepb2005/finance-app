@@ -6,5 +6,6 @@ import { CreditCardsService } from './credit-cards.service.js';
 @Module({
   controllers: [CreditCardsController],
   providers: [CreditCardsService, SupabaseAuthGuard],
+  exports: [CreditCardsService],
 })
 export class CreditCardsModule {}

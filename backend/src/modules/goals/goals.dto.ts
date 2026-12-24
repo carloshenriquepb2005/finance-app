@@ -1,31 +1,24 @@
-import { Type } from 'class-transformer';
+import { IsPositiveMoney } from '../../common/validation/money.js';
+import { CalendarDate } from '../../common/validation/calendar-date.js';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsDate,
-  IsHexColor,
-  IsOptional,
-  IsString,
-  Matches,
-  MaxLength,
-} from 'class-validator';
+import { IsHexColor, IsOptional, IsString, MaxLength } from 'class-validator';
 export class CreateGoalDto {
   @ApiProperty() @IsString() @MaxLength(100) name!: string;
   @ApiProperty({ example: '15000.00' })
-  @Matches(/^\d{1,15}(\.\d{1,4})?$/)
+  @IsPositiveMoney()
   targetAmount!: string;
   @ApiPropertyOptional()
   @IsOptional()
-  @Type(() => Date)
-  @IsDate()
+  @CalendarDate()
   targetDate?: Date;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) icon?: string;
   @ApiPropertyOptional() @IsOptional() @IsHexColor() color?: string;
 }
 export class ContributeGoalDto {
   @ApiProperty({ example: '250.00' })
-  @Matches(/^\d{1,15}(\.\d{1,4})?$/)
+  @IsPositiveMoney()
   amount!: string;
-  @ApiProperty() @Type(() => Date) @IsDate() date!: Date;
+  @ApiProperty() @CalendarDate() date!: Date;
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

@@ -1,7 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useToast } from "../src/components/toast";
 import { ErrorState, LoadingState } from "../src/components/screen-state";
 import { api } from "../src/services/api";
 import { registerForPushNotifications } from "../src/services/notifications";
@@ -43,7 +43,7 @@ const labels: {
   },
   {
     key: "budgets",
-    title: "Orçamentos",
+    title: "Limites de gastos",
     body: "Avisos ao atingir os limites definidos.",
   },
   { key: "goals", title: "Metas", body: "Marcos e lembretes de contribuição." },
@@ -52,6 +52,7 @@ const labels: {
 export default function NotificationsScreen() {
   const { colors } = useTheme();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const preferences = useQuery({
     queryKey: ["notification-preferences"],
     queryFn: () =>
@@ -70,7 +71,7 @@ export default function NotificationsScreen() {
     onSuccess: (data) =>
       queryClient.setQueryData(["notification-preferences"], data),
     onError: (error: Error) =>
-      Alert.alert("Não foi possível salvar", error.message),
+      toast(`Não foi possível salvar: ${error.message}`),
   });
 
   if (preferences.isLoading) return <LoadingState />;
@@ -145,14 +146,9 @@ export default function NotificationsScreen() {
             onPress={() =>
               void registerForPushNotifications()
                 .then(() =>
-                  Alert.alert(
-                    "Tudo certo",
-                    "Este dispositivo receberá os lembretes permitidos.",
-                  ),
+                  toast("Tudo certo: este dispositivo receberá os lembretes permitidos."),
                 )
-                .catch((error: Error) =>
-                  Alert.alert("Notificações", error.message),
-                )
+                .catch((error: Error) => toast(error.message))
             }
           >
             <Text style={styles.buttonText}>Ativar neste dispositivo</Text>

@@ -1,7 +1,8 @@
-import { Type } from 'class-transformer';
+import { IsPositiveMoney } from '../../common/validation/money.js';
+import { CalendarDate } from '../../common/validation/calendar-date.js';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PartialType } from '@nestjs/swagger';
 import {
-  IsDate,
   IsHexColor,
   IsInt,
   IsOptional,
@@ -25,7 +26,7 @@ export class CreateCreditCardDto {
   @Matches(/^\d{4}$/)
   lastFourDigits?: string;
   @ApiProperty({ example: '8000.00' })
-  @Matches(/^\d{1,15}(\.\d{1,2})?$/)
+  @IsPositiveMoney(2)
   limit!: string;
   @ApiProperty() @IsInt() @Min(1) @Max(31) closingDay!: number;
   @ApiProperty() @IsInt() @Min(1) @Max(31) dueDay!: number;
@@ -33,16 +34,19 @@ export class CreateCreditCardDto {
 }
 export class CreateInstallmentPurchaseDto {
   @ApiProperty() @IsUUID() categoryId!: string;
-  @ApiProperty() @IsString() @MaxLength(160) description!: string;
+  @ApiProperty({ maxLength: 150 })
+  @IsString()
+  @MaxLength(150)
+  description!: string;
   @ApiProperty({ example: '4800.00' })
-  @Matches(/^\d{1,15}(\.\d{1,2})?$/)
+  @IsPositiveMoney(2)
   totalAmount!: string;
   @ApiProperty({ default: 1 })
   @IsInt()
   @Min(1)
   @Max(48)
   installmentCount!: number;
-  @ApiProperty() @Type(() => Date) @IsDate() purchaseDate!: Date;
+  @ApiProperty() @CalendarDate() purchaseDate!: Date;
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -52,3 +56,7 @@ export class CreateInstallmentPurchaseDto {
 export class PayInvoiceDto {
   @ApiProperty() @IsUUID() accountId!: string;
 }
+
+export class UpdateInstallmentPurchaseDto extends PartialType(
+  CreateInstallmentPurchaseDto,
+) {}

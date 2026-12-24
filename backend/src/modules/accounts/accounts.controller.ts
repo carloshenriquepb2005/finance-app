@@ -40,7 +40,7 @@ export class AccountsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.service.get(user.id, id);
+    return this.service.getVisible(user.id, id);
   }
 
   @Post()

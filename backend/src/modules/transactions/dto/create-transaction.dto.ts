@@ -1,12 +1,11 @@
-import { Type } from 'class-transformer';
+import { IsPositiveMoney } from '../../../common/validation/money.js';
+import { CalendarDate } from '../../../common/validation/calendar-date.js';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsDate,
   IsEnum,
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
   MaxLength,
 } from 'class-validator';
 import {
@@ -29,7 +28,7 @@ export class CreateTransactionDto {
   type!: TransactionType;
 
   @ApiProperty({ example: '182.40' })
-  @Matches(/^\d{1,15}(\.\d{1,4})?$/)
+  @IsPositiveMoney()
   amount!: string;
 
   @ApiProperty({ example: 'Supermercado' })
@@ -38,14 +37,12 @@ export class CreateTransactionDto {
   description!: string;
 
   @ApiProperty({ example: '2026-09-08' })
-  @Type(() => Date)
-  @IsDate()
+  @CalendarDate()
   transactionDate!: Date;
 
   @ApiPropertyOptional({ example: '2026-09-10' })
   @IsOptional()
-  @Type(() => Date)
-  @IsDate()
+  @CalendarDate()
   dueDate?: Date;
 
   @ApiPropertyOptional({

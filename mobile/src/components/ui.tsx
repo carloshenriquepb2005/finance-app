@@ -15,7 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { Href } from "expo-router";
 import { copy } from "../i18n/family";
 import { useTheme } from "../theme/theme-provider";
-import { layout, radius, spacing } from "../theme/tokens";
+import { layout, radius, spacing, touch, typography } from "../theme/tokens";
 import { goBackOr } from "../utils/navigation";
 
 export function Screen({
@@ -169,7 +169,7 @@ export function Chips({
                 style={{
                   color: active ? colors.onPrimary : colors.textMuted,
                   fontWeight: "700",
-                  fontSize: 12,
+                  fontSize: typography.label,
                 }}
               >
                 {option.label}
@@ -219,7 +219,11 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingVertical: spacing.xs,
   },
-  title: { fontSize: 26, fontWeight: "800", letterSpacing: -0.7 },
+  title: {
+    fontSize: typography.headline + 2,
+    fontWeight: "800",
+    letterSpacing: -0.7,
+  },
   card: {
     borderWidth: 1,
     borderRadius: radius.xl,
@@ -233,13 +237,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: spacing.md,
   },
-  label: { fontSize: 12, fontWeight: "700" },
+  label: { fontSize: typography.caption, fontWeight: "700" },
   input: {
-    minHeight: 48,
+    minHeight: touch.min,
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
-    fontSize: 15,
+    fontSize: typography.body,
   },
   multiline: {
     minHeight: 110,
@@ -248,7 +252,9 @@ const styles = StyleSheet.create({
   },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   chip: {
-    paddingHorizontal: spacing.sm,
+    minHeight: touch.chip,
+    justifyContent: "center",
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: radius.pill,
     borderWidth: 1,

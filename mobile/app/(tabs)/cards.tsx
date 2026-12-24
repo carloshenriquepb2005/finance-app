@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Chips,
+  confirmAction,
   ErrorText,
   Field,
   Screen,
@@ -18,6 +19,7 @@ import {
   type CardDetail,
   type CardItem,
 } from "../../src/services/family";
+import { invalidateFinance } from "../../src/services/finance";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
 import { spacing } from "../../src/theme/tokens";
@@ -43,8 +45,7 @@ function Details({ id, own }: { id: string; own: boolean }) {
       }),
     onSuccess: () => {
       setPaying(null);
-      for (const key of ["credit-cards", "accounts", "dashboard", "transactions"])
-        void client.invalidateQueries({ queryKey: [key] });
+      void invalidateFinance(client);
     },
   });
   if (!detail.data) return <ErrorText error={detail.error} />;
@@ -69,7 +70,14 @@ function Details({ id, own }: { id: string; own: boolean }) {
                   label: item.name,
                 }))}
                 selected={[]}
-                onToggle={(accountId) => !pay.isPending && pay.mutate(accountId)}
+                onToggle={(accountId) => {
+                  if (pay.isPending) return;
+                  const account = (accounts.data ?? []).find((item) => item.id === accountId);
+                  confirmAction(
+                    t.payConfirm(formatCurrency(invoice.total), account?.name ?? ""),
+                    () => pay.mutate(accountId),
+                  );
+                }}
               />
             ) : (
               <Button

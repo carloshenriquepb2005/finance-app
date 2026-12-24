@@ -17,6 +17,8 @@ import { RecurringModule } from './modules/recurring-transactions/recurring.modu
 import { ProfilesModule } from './modules/profiles/profiles.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { FamiliesModule } from './modules/families/families.module.js';
+import { MonthlySheetModule } from './modules/monthly-sheet/monthly-sheet.module.js';
+import { StatementImportsModule } from './modules/statement-imports/statement-imports.module.js';
 import { AiModule } from './modules/ai/ai.module.js';
 import { ExportsModule } from './modules/exports/exports.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
@@ -50,6 +52,8 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     NotificationsModule,
     FamiliesModule,
     AiModule,
+    MonthlySheetModule,
+    StatementImportsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

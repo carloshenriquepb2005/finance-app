@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
+  CategoryType,
   TransactionStatus,
   TransactionType,
 } from '../../generated/prisma/enums.js';
@@ -27,6 +28,24 @@ export class RecurringService {
       where: { id: dto.accountId, userId, active: true },
     });
     if (!account) throw new BadRequestException('Conta inválida.');
+    if (dto.categoryId) {
+      const category = await this.prisma.category.findFirst({
+        where: {
+          id: dto.categoryId,
+          active: true,
+          type:
+            dto.type === TransactionType.INCOME
+              ? CategoryType.INCOME
+              : CategoryType.EXPENSE,
+          OR: [{ userId }, { userId: null, isDefault: true }],
+        },
+        select: { id: true },
+      });
+      if (!category)
+        throw new BadRequestException(
+          'Categoria incompatível ou não encontrada.',
+        );
+    }
     return this.prisma.recurringTransaction.create({
       data: { userId, ...dto, amount: new Prisma.Decimal(dto.amount) },
     });
@@ -42,12 +61,24 @@ export class RecurringService {
       },
       take: 500,
     });
-    for (const item of due) await this.generateOne(item.id);
+    for (const item of due) {
+      try {
+        await this.generateOne(item.id);
+      } catch {
+        // One broken recurrence must not stop the others; it is retried on
+        // the next run. Nothing from the record is logged on purpose.
+      }
+    }
   }
   async generateOne(id: string) {
     return this.prisma.$transaction(async (tx) => {
       const item = await tx.recurringTransaction.findUnique({ where: { id } });
       if (!item || !item.active) return null;
+      const account = await tx.account.findFirst({
+        where: { id: item.accountId, userId: item.userId, active: true },
+        select: { id: true },
+      });
+      if (!account) return null;
       const existing = await tx.transaction.findUnique({
         where: {
           recurringTransactionId_scheduledFor: {
@@ -89,8 +120,8 @@ export class RecurringService {
         TransactionStatus.PAID,
         item.amount,
       );
-      await tx.account.update({
-        where: { id: item.accountId },
+      await tx.account.updateMany({
+        where: { id: item.accountId, userId: item.userId },
         data: { currentBalance: { increment: effect } },
       });
       await tx.recurringTransaction.update({

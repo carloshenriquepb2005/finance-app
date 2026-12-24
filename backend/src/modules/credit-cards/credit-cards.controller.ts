@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Patch,
   Param,
   ParseUUIDPipe,
   Post,
@@ -18,6 +20,7 @@ import {
   CreateCreditCardDto,
   CreateInstallmentPurchaseDto,
   PayInvoiceDto,
+  UpdateInstallmentPurchaseDto,
 } from './credit-cards.dto.js';
 
 @ApiTags('credit-cards')
@@ -54,6 +57,33 @@ export class CreditCardsController {
     @Body() dto: CreateInstallmentPurchaseDto,
   ) {
     return this.service.addPurchase(user.id, id, dto);
+  }
+  @Patch('purchases/:installmentId')
+  @ApiOperation({
+    summary: 'Edit a card purchase and rebuild its installments',
+  })
+  updatePurchase(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('installmentId', ParseUUIDPipe) installmentId: string,
+    @Body() dto: UpdateInstallmentPurchaseDto,
+  ) {
+    return this.service.updatePurchase(user.id, installmentId, dto);
+  }
+  @Delete('purchases/:installmentId')
+  @ApiOperation({ summary: 'Delete a card purchase and all its installments' })
+  removePurchase(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('installmentId', ParseUUIDPipe) installmentId: string,
+  ) {
+    return this.service.removePurchase(user.id, installmentId);
+  }
+  @Delete('invoices/:id/payment')
+  @ApiOperation({ summary: 'Undo an invoice payment and refund the account' })
+  undoPayment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.undoInvoicePayment(user.id, id);
   }
   @Post('invoices/:id/pay') pay(
     @CurrentUser() user: AuthenticatedUser,

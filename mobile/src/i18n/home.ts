@@ -1,0 +1,22 @@
+export const home = {
+  thisMonth: "Este mês",
+  income: "Entrou",
+  expense: "Gastou",
+  saved: "Guardou",
+  remaining: "Sobrou",
+  shortcuts: {
+    month: "Lançar o mês",
+    import: "Importar extrato",
+    sheet: "Abrir planilha",
+  },
+  cashFlow: "Fluxo mensal",
+  cashFlowSub: (months: number) => `Entradas e gastos · ${months} meses`,
+  periodLabel: (months: number) => `Mostrar ${months} meses`,
+  budgetAlertTitle: "Atenção ao limite de gastos",
+  details: "Detalhes",
+  card: (name: string) => `Cartão ${name}`,
+  transfer: "Transferência",
+  hideValues: "Ocultar valores",
+  showValues: "Mostrar valores",
+  availableBalance: "Saldo disponível em suas contas",
+} as const;

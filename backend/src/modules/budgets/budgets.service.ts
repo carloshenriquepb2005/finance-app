@@ -79,6 +79,7 @@ export class BudgetsService {
         where: {
           id: dto.categoryId,
           type: CategoryType.EXPENSE,
+          active: true,
           OR: [{ userId }, { userId: null, isDefault: true }],
         },
       }),
@@ -101,13 +102,35 @@ export class BudgetsService {
   async update(userId: string, id: string, dto: UpdateBudgetDto) {
     const item = await this.prisma.budget.findFirst({ where: { id, userId } });
     if (!item) throw new NotFoundException('Orçamento não encontrado.');
-    return this.prisma.budget.update({
-      where: { id },
+    if (dto.categoryId) {
+      const category = await this.prisma.category.findFirst({
+        where: {
+          id: dto.categoryId,
+          type: CategoryType.EXPENSE,
+          active: true,
+          OR: [{ userId }, { userId: null, isDefault: true }],
+        },
+        select: { id: true },
+      });
+      if (!category)
+        throw new BadRequestException('Categoria de despesa inválida.');
+    }
+    const month = dto.month
+      ? new Date(
+          Date.UTC(dto.month.getUTCFullYear(), dto.month.getUTCMonth(), 1),
+        )
+      : undefined;
+    const result = await this.prisma.budget.updateMany({
+      where: { id, userId },
       data: {
-        ...dto,
+        categoryId: dto.categoryId,
+        month,
+        alertAt: dto.alertAt,
         limit: dto.limit ? new Prisma.Decimal(dto.limit) : undefined,
       },
     });
+    if (!result.count) throw new NotFoundException('Orçamento não encontrado.');
+    return this.prisma.budget.findFirstOrThrow({ where: { id, userId } });
   }
   async remove(userId: string, id: string) {
     const result = await this.prisma.budget.deleteMany({

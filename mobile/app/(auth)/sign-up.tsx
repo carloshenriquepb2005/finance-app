@@ -79,7 +79,9 @@ export default function SignUpScreen() {
                       : "Senha"}
                 </Text>
                 <TextInput
-                  accessibilityLabel={name}
+                  accessibilityLabel={
+                    name === "name" ? "Nome" : name === "email" ? "E-mail" : "Senha"
+                  }
                   secureTextEntry={name === "password"}
                   autoCapitalize={name === "email" ? "none" : "sentences"}
                   keyboardType={name === "email" ? "email-address" : "default"}

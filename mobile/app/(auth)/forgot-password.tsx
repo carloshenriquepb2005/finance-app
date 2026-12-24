@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { supabase } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
@@ -14,7 +14,10 @@ export default function ForgotPasswordScreen() {
   const [error, setError] = useState("");
   const submit = async () => {
     const result = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: "finora://reset-password",
+      redirectTo:
+        Platform.OS === "web"
+          ? `${window.location.origin}/reset-password`
+          : "finora://reset-password",
     });
     if (result.error)
       setError("Não foi possível enviar o link. Confira o e-mail.");
