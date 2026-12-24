@@ -3,13 +3,17 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../theme/theme-provider";
 import { spacing } from "../theme/tokens";
 
-export function LoadingState() {
+/** Spinner with a line saying what is actually being loaded. */
+export function LoadingState({ label }: { label: string }) {
   const { colors } = useTheme();
   return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+    <View
+      accessibilityLiveRegion="polite"
+      style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.lg }}
+    >
       <ActivityIndicator color={colors.primary} />
-      <Text style={{ color: colors.textMuted, marginTop: spacing.sm }}>
-        Organizando suas finanças…
+      <Text style={{ color: colors.textMuted, marginTop: spacing.sm, textAlign: "center" }}>
+        {label}
       </Text>
     </View>
   );

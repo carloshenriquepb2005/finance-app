@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BottomSheet } from "../../src/components/bottom-sheet";
+import { SAVINGS_KINDS } from "../../src/components/create-resource-sheet";
 import { CategoryPicker } from "../../src/components/category-picker";
 import { PaymentPicker } from "../../src/components/payment-picker";
 import { StepHeader } from "../../src/components/step-header";
@@ -174,11 +175,12 @@ function ReviewLine({
         </View>
       ) : null}
       {action === "SAVING" ? (
-        savings.length ? (
-          <PaymentPicker label={t.chooseSavings} accounts={savings} cards={[]} allowCards={false} value={destination ? { kind: "account", id: destination } : null} onChange={(choice) => setDestination(choice.id)} />
-        ) : (
-          <Text style={{ color: colors.warning, fontSize: typography.body, fontWeight: "700" }}>{t.noSavings}</Text>
-        )
+        <>
+          {savings.length ? null : (
+            <Text style={{ color: colors.warning, fontSize: typography.body, fontWeight: "700" }}>{t.noSavings}</Text>
+          )}
+          <PaymentPicker label={t.chooseSavings} accounts={savings} cards={[]} allowCards={false} creatable={SAVINGS_KINDS} value={destination ? { kind: "account", id: destination } : null} onChange={(choice) => setDestination(choice.id)} />
+        </>
       ) : null}
       {action === "TRANSFER" ? (
         <PaymentPicker label={t.chooseAccount2} accounts={others} cards={[]} allowCards={false} value={destination ? { kind: "account", id: destination } : null} onChange={(choice) => setDestination(choice.id)} />
@@ -323,7 +325,7 @@ export default function StatementReview() {
   if (detail.isLoading)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-        <Text style={{ color: colors.textMuted, padding: spacing.lg, fontSize: typography.body }}>{common.loading}</Text>
+        <Text style={{ color: colors.textMuted, padding: spacing.lg, fontSize: typography.body }}>{common.loadingMessages.statement}</Text>
       </SafeAreaView>
     );
   if (!detail.data)

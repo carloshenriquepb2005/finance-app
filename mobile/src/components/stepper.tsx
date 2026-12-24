@@ -54,16 +54,21 @@ export function Stepper({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "stretch",
+    gap: spacing.sm,
+  },
   button: {
-    width: touch.min,
+    width: touch.min + spacing.lg,
     height: touch.min,
     borderRadius: radius.lg,
     alignItems: "center",
     justifyContent: "center",
   },
   value: {
-    minWidth: 96,
+    flex: 1,
     textAlign: "center",
     fontSize: typography.title,
     fontWeight: "800",

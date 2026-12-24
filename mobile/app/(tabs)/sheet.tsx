@@ -1,8 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +13,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ExportSheet } from "../../src/components/export-sheet";
 import { Segmented } from "../../src/components/segmented";
 import {
   draftFromRow,
@@ -27,6 +30,7 @@ import { Button, confirmAction } from "../../src/components/ui";
 import { common } from "../../src/i18n/common";
 import { copy as familyCopy } from "../../src/i18n/family";
 import { entry } from "../../src/i18n/entry";
+import { exportCopy } from "../../src/i18n/export";
 import { sheet as t } from "../../src/i18n/sheet";
 import { api } from "../../src/services/api";
 import {
@@ -45,6 +49,7 @@ import { useTheme } from "../../src/theme/theme-provider";
 import { layout, radius, spacing, touch, typography } from "../../src/theme/tokens";
 import { formatCurrency, parseMoneyInput, sumMoney } from "../../src/utils/currency";
 import { defaultDateIn, formatDate, localMonth, monthLabel, shiftMonth } from "../../src/utils/date";
+import { sheetHome } from "../../src/utils/sheet-home";
 
 type Section = {
   key: string;
@@ -67,6 +72,18 @@ const isValid = (draft: Draft) =>
 
 /** One request per kind of line; the server keeps balances and invoices right. */
 async function persist(draft: Draft) {
+  if (draft.kind === "SAVING") {
+    // Savings are transfers: both halves and both balances change together.
+    if (!draft.transferGroupId) throw new Error(common.genericError);
+    return api(`/transfers/${draft.transferGroupId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        amount: draft.amount,
+        description: draft.description.trim() || entry.savingsName,
+        transactionDate: draft.date,
+      }),
+    });
+  }
   if (draft.kind === "CARD_PURCHASE") {
     const body = JSON.stringify({
       categoryId: draft.categoryId,
@@ -115,7 +132,37 @@ export default function SheetScreen() {
   const [editError, setEditError] = useState<string | null>(null);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const [view, setView] = useState<View_>("overview");
+  const [exporting, setExporting] = useState(false);
   const warnedFamily = useRef<string | null>(null);
+  const scroll = useRef<ScrollView>(null);
+
+  // The "Lançamentos" tab (and screens that send the person here, such as
+  // the month wizard) always land on the main page: the summary cards.
+  useEffect(
+    () =>
+      sheetHome.subscribe(() => {
+        setView("overview");
+        setEditing(null);
+        setEditError(null);
+        scroll.current?.scrollTo({ y: 0, animated: false });
+      }),
+    [],
+  );
+
+  // A card opened inside the sheet is not a screen of its own: the phone's
+  // back button/gesture closes it and returns to the sheet's main page,
+  // instead of leaving the tab. Only while this tab is on screen.
+  useFocusEffect(
+    useCallback(() => {
+      if (view === "overview") return undefined;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        setView("overview");
+        scroll.current?.scrollTo({ y: 0, animated: false });
+        return true;
+      });
+      return () => subscription.remove();
+    }, [view]),
+  );
 
   const expenseCategory = (categories.data ?? []).find((item) => item.type === "EXPENSE")?.id;
   const sheetKey = useMemo(() => ["sheet", month, scope], [month, scope]);
@@ -153,6 +200,7 @@ export default function SheetScreen() {
         incomes: patch(old.incomes),
         accountRows: patch(old.accountRows),
         cardRows: patch(old.cardRows),
+        savings: patch(old.savings),
       };
     });
   };
@@ -438,9 +486,22 @@ export default function SheetScreen() {
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={styles.page}>
         <View style={styles.head}>
-          <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-            {t.title}
-          </Text>
+          <View style={styles.titleRow}>
+            <Text accessibilityRole="header" style={[styles.title, { color: colors.text, flex: 1 }]}>
+              {t.title}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={exportCopy.buttonLabel}
+              onPress={() => setExporting(true)}
+              style={[styles.search, { borderColor: colors.border, backgroundColor: colors.surface }]}
+            >
+              <Ionicons name="download-outline" size={20} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.label }}>
+                {exportCopy.button}
+              </Text>
+            </Pressable>
+          </View>
           <View style={styles.monthRow}>
             <Pressable
               accessibilityRole="button"
@@ -494,6 +555,7 @@ export default function SheetScreen() {
           </View>
         </View>
         <ScrollView
+          ref={scroll}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
@@ -501,6 +563,14 @@ export default function SheetScreen() {
             <Text style={{ color: colors.warning, fontSize: typography.label, fontWeight: "700" }}>
               {t.truncated}
             </Text>
+          ) : null}
+          {query.isLoading && !data ? (
+            <View style={styles.loading} accessibilityLiveRegion="polite">
+              <ActivityIndicator color={colors.primary} />
+              <Text style={{ color: colors.textMuted, fontSize: typography.body }}>
+                {common.loadingMessages.sheet(monthLabel(month))}
+              </Text>
+            </View>
           ) : null}
           {query.isError && !data ? (
             <View style={{ gap: spacing.sm }}>
@@ -565,6 +635,12 @@ export default function SheetScreen() {
         </ScrollView>
         <Totals rows={rowsForTotals} />
       </View>
+      <ExportSheet
+        visible={exporting}
+        onClose={() => setExporting(false)}
+        month={month}
+        scope={scope}
+      />
       <EditSheet
         draft={editing?.draft ?? null}
         visible={Boolean(editing)}
@@ -656,6 +732,13 @@ function SummaryCard({
 }
 
 const styles = StyleSheet.create({
+  loading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    paddingVertical: spacing.xxl,
+  },
   back: {
     minHeight: touch.min,
     flexDirection: "row",
@@ -688,6 +771,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   head: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: spacing.sm },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   title: { fontSize: typography.headline + 2, fontWeight: "800", letterSpacing: -0.7 },
   monthRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
   monthLabel: { flex: 1, textAlign: "center", fontWeight: "800", fontSize: typography.title },

@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { CreateResourceSheet } from "../../src/components/create-resource-sheet";
 import {
   Button,
   Card,
   Chips,
   confirmAction,
   ErrorText,
-  Field,
   Screen,
 } from "../../src/components/ui";
 import { copy } from "../../src/i18n/family";
@@ -16,6 +16,7 @@ import {
   formatDate,
   useAccounts,
   useCards,
+  usePostable,
   type CardDetail,
   type CardItem,
 } from "../../src/services/family";
@@ -25,7 +26,6 @@ import { useTheme } from "../../src/theme/theme-provider";
 import { common } from "../../src/i18n/common";
 import { spacing } from "../../src/theme/tokens";
 import { formatCurrency } from "../../src/utils/currency";
-import { MoneyInput } from "../../src/components/money-input";
 
 const t = copy.cards;
 
@@ -110,95 +110,25 @@ function Details({ id, own }: { id: string; own: boolean }) {
   );
 }
 
-function NewCard() {
-  const client = useQueryClient();
-  const [name, setName] = useState("");
-  const [last4, setLast4] = useState("");
-  const [limit, setLimit] = useState("");
-  const [closing, setClosing] = useState("");
-  const [due, setDue] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const create = useMutation({
-    mutationFn: () =>
-      api("/credit-cards", {
-        method: "POST",
-        body: JSON.stringify({
-          name: name.trim(),
-          lastFourDigits: last4 || undefined,
-          limit,
-          closingDay: Number(closing),
-          dueDay: Number(due),
-        }),
-      }),
-    onSuccess: () => {
-      setName("");
-      setLast4("");
-      setLimit("");
-      setClosing("");
-      setDue("");
-      return client.invalidateQueries({ queryKey: ["credit-cards"] });
-    },
-  });
-  const validDay = (value: string) =>
-    /^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= 31;
-  const submit = () => {
-    if (
-      name.trim().length < 2 ||
-      !(Number(limit) > 0) ||
-      !validDay(closing) ||
-      !validDay(due)
-    )
-      return setProblem(t.invalid);
-    setProblem(null);
-    create.mutate();
-  };
-  return (
-    <Card>
-      <Field value={name} onChangeText={setName} placeholder={t.name} />
-      <Field
-        value={last4}
-        onChangeText={setLast4}
-        placeholder={t.last4}
-        keyboardType="number-pad"
-        maxLength={4}
-      />
-      <MoneyInput size="normal" label={t.limit} value={limit} onChange={setLimit} />
-      <Field
-        label={t.closingDay}
-        value={closing}
-        onChangeText={setClosing}
-        keyboardType="number-pad"
-        maxLength={2}
-      />
-      <Field
-        label={t.dueDay}
-        value={due}
-        onChangeText={setDue}
-        keyboardType="number-pad"
-        maxLength={2}
-      />
-      <ErrorText error={problem ?? create.error} />
-      <Button
-        label={t.add}
-        disabled={create.isPending || demoMode}
-        onPress={submit}
-      />
-    </Card>
-  );
-}
-
 export default function CardsScreen() {
   const { colors } = useTheme();
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const mine = useCards("mine");
-  const visible = useCards("family");
+  // Own cards (shared or not) plus the ones family members shared with me.
+  const postable = usePostable();
   const ownIds = new Set((mine.data ?? []).map((card) => card.id));
-  const cards: CardItem[] = visible.data ?? [];
+  const cards: CardItem[] = postable.cards;
   return (
     <Screen title={t.title} back="/(tabs)/profile">
-      <ErrorText error={visible.error} />
-      {visible.data && !cards.length ? (
+      <ErrorText error={mine.error} />
+      {mine.isLoading ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={{ color: colors.textMuted }}>{common.loadingMessages.cards}</Text>
+        </View>
+      ) : null}
+      {mine.data && !cards.length ? (
         <Text style={{ color: colors.textMuted }}>{t.empty}</Text>
       ) : null}
       {cards.map((card) => (
@@ -214,8 +144,8 @@ export default function CardsScreen() {
             </Text>
             <Text style={{ color: colors.textMuted, marginTop: spacing.xxs }}>
               {t.limit} {formatCurrency(card.limit)}
-              {card.user && !ownIds.has(card.id)
-                ? ` · ${t.owner} ${card.user.name}`
+              {!ownIds.has(card.id) && (card.sharedBy ?? card.user?.name)
+                ? ` · ${t.owner} ${card.sharedBy ?? card.user?.name}`
                 : ""}
             </Text>
           </Pressable>
@@ -224,11 +154,12 @@ export default function CardsScreen() {
           ) : null}
         </Card>
       ))}
-      {adding ? (
-        <NewCard />
-      ) : (
-        <Button label={t.add} variant="soft" onPress={() => setAdding(true)} />
-      )}
+      <Button label={t.add} variant="soft" onPress={() => setAdding(true)} />
+      <CreateResourceSheet
+        visible={adding}
+        kinds={["CARD"]}
+        onClose={() => setAdding(false)}
+      />
     </Screen>
   );
 }

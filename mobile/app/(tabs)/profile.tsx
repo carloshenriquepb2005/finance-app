@@ -27,7 +27,6 @@ type MenuItem = {
 const menu: MenuItem[] = [
   { icon: "pie-chart-outline", label: nav.more.planning, href: "/(tabs)/planning" },
   { icon: "card-outline", label: nav.more.cards, href: "/(tabs)/cards" },
-  { icon: "people-outline", label: nav.more.family, href: "/(tabs)/family" },
   {
     icon: "wallet-outline",
     label: nav.more.accounts,

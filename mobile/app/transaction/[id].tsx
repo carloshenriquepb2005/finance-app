@@ -83,7 +83,7 @@ export default function TransactionDetailScreen() {
         />
       </SafeAreaView>
     );
-  if (query.isLoading) return <LoadingState />;
+  if (query.isLoading) return <LoadingState label={common.loadingMessages.transaction} />;
   if (query.isError || !query.data)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>

@@ -102,7 +102,7 @@ describe('controllers', () => {
     const service = { csv: jest.fn().mockResolvedValue('csv'), pdf: jest.fn() };
     const response = { setHeader: jest.fn(), send: jest.fn() };
     await new ExportsController(service as never).csv(user, response as never);
-    expect(service.csv).toHaveBeenCalledWith(user.id, 'mine');
+    expect(service.csv).toHaveBeenCalledWith(user.id, {});
     expect(response.setHeader).toHaveBeenCalledWith(
       'Content-Type',
       'text/csv; charset=utf-8',

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -12,6 +13,7 @@ import {
 } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CreateTransferDto } from './dto/create-transfer.dto.js';
+import type { UpdateTransferDto } from './dto/update-transfer.dto.js';
 
 @Injectable()
 export class TransfersService {
@@ -92,6 +94,76 @@ export class TransfersService {
       },
     });
     return { id: transferGroupId, debit, credit };
+  }
+
+  /**
+   * Changes amount, date, description or notes of both halves of a transfer
+   * and moves the balance difference, all in one database transaction. Each
+   * row only changes if it still holds the amount read here, so two edits at
+   * once cannot apply the difference twice.
+   */
+  async update(
+    userId: string,
+    transferGroupId: string,
+    dto: UpdateTransferDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const entries = await tx.transaction.findMany({
+        where: { userId, transferGroupId, type: TransactionType.TRANSFER },
+      });
+      const debit = entries.find(
+        (item) => item.transferDirection === TransferDirection.DEBIT,
+      );
+      const credit = entries.find(
+        (item) => item.transferDirection === TransferDirection.CREDIT,
+      );
+      if (!debit?.accountId || !credit?.accountId || entries.length !== 2)
+        throw new NotFoundException(
+          'Transferência não encontrada ou inconsistente.',
+        );
+      const amount =
+        dto.amount === undefined
+          ? debit.amount
+          : new Prisma.Decimal(dto.amount);
+      const delta = amount.minus(debit.amount);
+      const data = {
+        amount,
+        ...(dto.description !== undefined && { description: dto.description }),
+        ...(dto.transactionDate !== undefined && {
+          transactionDate: dto.transactionDate,
+        }),
+        ...(dto.notes !== undefined && { notes: dto.notes }),
+      };
+      for (const row of [debit, credit]) {
+        const changed = await tx.transaction.updateMany({
+          where: { id: row.id, userId, amount: row.amount },
+          data,
+        });
+        if (changed.count !== 1)
+          throw new ConflictException(
+            'Esta transferência mudou enquanto você editava. Tente de novo.',
+          );
+      }
+      if (!delta.isZero()) {
+        await tx.account.updateMany({
+          where: { id: debit.accountId, userId },
+          data: { currentBalance: { decrement: delta } },
+        });
+        await tx.account.updateMany({
+          where: { id: credit.accountId, userId },
+          data: { currentBalance: { increment: delta } },
+        });
+      }
+      await tx.auditEvent.create({
+        data: {
+          userId,
+          event: 'TRANSFER_UPDATED',
+          entityType: 'Transfer',
+          entityId: transferGroupId,
+        },
+      });
+      return { id: transferGroupId };
+    });
   }
 
   async remove(userId: string, transferGroupId: string) {

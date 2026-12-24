@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ErrorState, LoadingState } from "../../src/components/screen-state";
+import { common } from "../../src/i18n/common";
 import { SurfaceCard } from "../../src/components/surface-card";
 import { demoDashboard, demoProfile } from "../../src/constants/demo";
 import { ptBR } from "../../src/i18n/pt-BR";
@@ -138,7 +139,7 @@ export default function HomeScreen() {
     setHidden(next);
     void AsyncStorage.setItem("finora.hideValues", String(next));
   };
-  if (dashboard.isLoading) return <LoadingState />;
+  if (dashboard.isLoading) return <LoadingState label={common.loadingMessages.home} />;
   if (dashboard.isError || !dashboard.data)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>

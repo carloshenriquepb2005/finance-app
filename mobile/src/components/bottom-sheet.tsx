@@ -1,16 +1,37 @@
-import type { PropsWithChildren } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text } from "react-native";
+import type { PropsWithChildren, ReactNode } from "react";
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme/theme-provider";
 import { radius, spacing, typography } from "../theme/tokens";
 import { common } from "../i18n/common";
 
+/**
+ * Slides up from the bottom. `footer` stays pinned under the scrolling body,
+ * so the main action (e.g. "Salvar") is always on screen.
+ */
 export function BottomSheet({
   visible,
   title,
   onClose,
+  footer,
   children,
-}: PropsWithChildren<{ visible: boolean; title: string; onClose: () => void }>) {
+}: PropsWithChildren<{
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  footer?: ReactNode;
+}>) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   return (
     <Modal
       visible={visible}
@@ -18,28 +39,50 @@ export function BottomSheet({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable
-        accessibilityLabel={common.close}
-        style={[styles.backdrop, { backgroundColor: colors.overlay }]}
-        onPress={onClose}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={{ flex: 1 }}
       >
         <Pressable
-          style={[styles.sheet, { backgroundColor: colors.surface }]}
-          onPress={() => undefined}
+          accessibilityLabel={common.close}
+          style={[styles.backdrop, { backgroundColor: colors.overlay }]}
+          onPress={onClose}
         >
-          <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-          <ScrollView keyboardShouldPersistTaps="handled">{children}</ScrollView>
           <Pressable
-            accessibilityRole="button"
-            onPress={onClose}
-            style={styles.close}
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: colors.surface,
+                paddingBottom: spacing.md + insets.bottom,
+              },
+            ]}
+            onPress={() => undefined}
           >
-            <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.body }}>
-              {common.close}
-            </Text>
+            <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+            <ScrollView
+              style={styles.body}
+              contentContainerStyle={{ paddingBottom: spacing.xs }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {children}
+            </ScrollView>
+            {footer ? (
+              <View style={[styles.footer, { borderTopColor: colors.border }]}>
+                {footer}
+              </View>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              onPress={onClose}
+              style={styles.close}
+            >
+              <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.body }}>
+                {common.close}
+              </Text>
+            </Pressable>
           </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -50,16 +93,17 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     padding: spacing.lg,
-    paddingBottom: spacing.xl,
-    maxHeight: "85%",
+    maxHeight: "90%",
     width: "100%",
     maxWidth: 640,
     alignSelf: "center",
   },
+  body: { flexGrow: 0, flexShrink: 1 },
   title: {
     fontSize: typography.title,
     fontWeight: "800",
     marginBottom: spacing.sm,
   },
-  close: { alignItems: "center", paddingTop: spacing.md, minHeight: 48, justifyContent: "center" },
+  footer: { gap: spacing.sm, paddingTop: spacing.sm, borderTopWidth: 1 },
+  close: { alignItems: "center", paddingTop: spacing.xs, minHeight: 44, justifyContent: "center" },
 });

@@ -4,6 +4,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { LoadingState } from "../src/components/screen-state";
+import { common } from "../src/i18n/common";
 import { Button, Card, Screen } from "../src/components/ui";
 import { copy } from "../src/i18n/family";
 import { useAuth } from "../src/providers/auth-provider";
@@ -60,7 +61,7 @@ export default function JoinFamilyScreen() {
         </Card>
       </Screen>
     );
-  if (loading || !stored) return <LoadingState />;
+  if (loading || !stored) return <LoadingState label={common.loadingMessages.invite} />;
   if (!session) return <Redirect href="/(auth)/sign-in" />;
   return <Redirect href="/(tabs)" />;
 }

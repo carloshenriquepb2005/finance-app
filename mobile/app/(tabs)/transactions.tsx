@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ErrorState, LoadingState } from "../../src/components/screen-state";
+import { common } from "../../src/i18n/common";
 import { SurfaceCard } from "../../src/components/surface-card";
 import { Button, Chips, type Option } from "../../src/components/ui";
 import { demoDashboard } from "../../src/constants/demo";
@@ -246,7 +247,7 @@ export default function TransactionsScreen() {
     </View>
   );
 
-  if (query.isLoading) return <LoadingState />;
+  if (query.isLoading) return <LoadingState label={common.loadingMessages.transactions} />;
   if (query.isError)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>

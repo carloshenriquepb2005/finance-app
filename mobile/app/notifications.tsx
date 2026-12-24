@@ -11,6 +11,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useToast } from "../src/components/toast";
 import { ErrorState, LoadingState } from "../src/components/screen-state";
+import { common } from "../src/i18n/common";
 import { api } from "../src/services/api";
 import { registerForPushNotifications } from "../src/services/notifications";
 import { demoMode } from "../src/services/supabase";
@@ -74,7 +75,7 @@ export default function NotificationsScreen() {
       toast(`Não foi possível salvar: ${error.message}`),
   });
 
-  if (preferences.isLoading) return <LoadingState />;
+  if (preferences.isLoading) return <LoadingState label={common.loadingMessages.notifications} />;
   if (!preferences.data || preferences.isError)
     return (
       <ErrorState

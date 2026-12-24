@@ -4,6 +4,7 @@ import { AppProviders } from "../src/providers/app-providers";
 import { useAuth } from "../src/providers/auth-provider";
 import { BiometricGate } from "../src/components/biometric-gate";
 import { LoadingState } from "../src/components/screen-state";
+import { common } from "../src/i18n/common";
 import { demoMode } from "../src/services/supabase";
 import { useTheme } from "../src/theme/theme-provider";
 
@@ -14,7 +15,7 @@ export const unstable_settings = {
 function Navigation() {
   const { colors, isDark } = useTheme();
   const { session, loading } = useAuth();
-  if (loading) return <LoadingState />;
+  if (loading) return <LoadingState label={common.loadingMessages.session} />;
   return (
     <>
       <StatusBar style={isDark ? "light" : "dark"} />

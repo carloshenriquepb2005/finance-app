@@ -6,7 +6,6 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { entry } from "../i18n/entry";
 import { api } from "./api";
 import { demoMode } from "./supabase";
 import type { Scope } from "./family";
@@ -30,28 +29,64 @@ export const SAVING_ACCOUNT_TYPES = ["SAVINGS", "INVESTMENT"];
 export const isSavingsAccount = (account: { type?: string }) =>
   Boolean(account.type && SAVING_ACCOUNT_TYPES.includes(account.type));
 
-/**
- * Creates a savings account on the spot and refreshes every account list, so
- * the caller can select it right away (`onCreated` gets the new account).
- */
-export function useCreateSavings(onCreated: (account: { id: string; name: string; type: string }) => void) {
+export type NewAccountType = "CHECKING" | "SAVINGS" | "INVESTMENT" | "CASH";
+export type NewAccount = {
+  name: string;
+  type: NewAccountType;
+  /** Decimal string ("1500.00"), never a float. */
+  initialBalance: string;
+};
+export type NewCard = {
+  name: string;
+  lastFourDigits?: string;
+  /** Decimal string, never a float. */
+  limit: string;
+  closingDay: number;
+  dueDay: number;
+};
+type Created = { id: string; name: string };
+
+const ACCOUNT_LOOK: Record<NewAccountType, { color: string; icon: string }> = {
+  CHECKING: { color: "#5B5CE2", icon: "wallet" },
+  SAVINGS: { color: "#16A36A", icon: "cash" },
+  INVESTMENT: { color: "#16A36A", icon: "trending-up" },
+  CASH: { color: "#F5A524", icon: "cash" },
+};
+
+/** Creates an account and refreshes every list that shows accounts. */
+export function useCreateAccount() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      api<{ id: string; name: string; type: string }>("/accounts", {
+    mutationFn: (input: NewAccount) =>
+      api<Created & { type: string }>("/accounts", {
         method: "POST",
         body: JSON.stringify({
-          name: entry.savingsName,
-          type: "SAVINGS",
-          initialBalance: "0.00",
-          color: "#16A36A",
-          icon: "cash",
+          name: input.name.trim(),
+          type: input.type,
+          initialBalance: input.initialBalance || "0.00",
+          ...ACCOUNT_LOOK[input.type],
         }),
       }),
-    onSuccess: async (account) => {
-      await client.invalidateQueries({ queryKey: ["accounts"] });
-      onCreated(account);
-    },
+    onSuccess: () => invalidateFinance(client),
+  });
+}
+
+/** Creates a credit card and refreshes every list that shows cards. */
+export function useCreateCard() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewCard) =>
+      api<Created>("/credit-cards", {
+        method: "POST",
+        body: JSON.stringify({
+          name: input.name.trim(),
+          lastFourDigits: input.lastFourDigits || undefined,
+          limit: input.limit,
+          closingDay: input.closingDay,
+          dueDay: input.dueDay,
+        }),
+      }),
+    onSuccess: () => invalidateFinance(client),
   });
 }
 

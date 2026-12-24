@@ -58,7 +58,7 @@ export function draftFromRow(row: SheetRow): Draft {
     installments: purchase?.installmentCount ?? 1,
     purchaseId: purchase?.id,
     transferGroupId: row.transferGroupId ?? undefined,
-    readOnly: !row.editable || row.kind === "SAVING",
+    readOnly: !row.editable,
     locked: row.locked,
   };
 }
@@ -121,18 +121,27 @@ export function Totals({ rows }: { rows: Record<string, SheetRow[]> }) {
         { backgroundColor: colors.surface, borderTopColor: colors.border },
       ]}
     >
-      {tiles.map((tile) => (
-        <View key={tile.label} style={styles.tile}>
-          <Text style={{ color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" }}>
-            {tile.label}
-          </Text>
-          <Text
-            adjustsFontSizeToFit
-            numberOfLines={1}
-            style={{ color: tile.color, fontWeight: "800", fontSize: typography.body }}
-          >
-            {formatCurrency(tile.value)}
-          </Text>
+      {tiles.map((tile, index) => (
+        <View key={tile.label} style={styles.tileWrap}>
+          {index > 0 ? (
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+              style={[styles.divider, { backgroundColor: colors.border }]}
+            />
+          ) : null}
+          <View style={styles.tile}>
+            <Text style={{ color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" }}>
+              {tile.label}
+            </Text>
+            <Text
+              adjustsFontSizeToFit
+              numberOfLines={1}
+              style={{ color: tile.color, fontWeight: "800", fontSize: typography.body }}
+            >
+              {formatCurrency(tile.value)}
+            </Text>
+          </View>
         </View>
       ))}
     </View>
@@ -184,7 +193,7 @@ export function RowCard({
   onPress: () => void;
 }) {
   const { colors } = useTheme();
-  const locked = !row.editable || row.locked || row.kind === "SAVING";
+  const locked = !row.editable || row.locked;
   const color =
     row.kind === "INCOME"
       ? colors.success
@@ -356,6 +365,7 @@ export function RowTable({
   const readOnly = draft.readOnly || draft.locked;
   const multi = draft.installments > 1;
   const card = draft.kind === "CARD_PURCHASE";
+  const saving = draft.kind === "SAVING";
   return (
     <View
       style={[styles.tableRow, { borderBottomColor: colors.border }]}
@@ -401,14 +411,14 @@ export function RowTable({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.columns.status}
-        disabled={readOnly || card}
+        disabled={readOnly || card || saving}
         onPress={() =>
           onChange({ status: draft.status === "PAID" ? "PENDING" : "PAID" }, true)
         }
         style={[styles.statusCell, { borderColor: colors.border }]}
       >
         <Text style={{ color: draft.status === "PAID" ? colors.success : colors.warning, fontWeight: "700", fontSize: typography.label }}>
-          {card ? (multi ? `${draft.installments}x` : "") : draft.status === "PAID" ? copy.paidYes : copy.paidNo}
+          {card ? (multi ? `${draft.installments}x` : "") : saving ? "" : draft.status === "PAID" ? copy.paidYes : copy.paidNo}
         </Text>
       </Pressable>
       <View style={styles.stateCell}>
@@ -474,8 +484,24 @@ export function EditSheet({
     isRealDate(local.date) &&
     (saving || local.description.trim().length >= 2) &&
     (!card || Boolean(local.categoryId));
+  const canDelete = Boolean(onDelete) && !local.readOnly && !local.locked;
+  const footer =
+    !disabled || canDelete ? (
+      <>
+        {!disabled ? (
+          <Button
+            label={busy ? common.saving : common.save}
+            disabled={!valid || busy}
+            onPress={() => onSave(local)}
+          />
+        ) : null}
+        {canDelete && onDelete ? (
+          <Button variant="danger" label={copy.deleteRow} onPress={onDelete} />
+        ) : null}
+      </>
+    ) : undefined;
   return (
-    <BottomSheet visible={visible} title={title} onClose={onClose}>
+    <BottomSheet visible={visible} title={title} onClose={onClose} footer={footer}>
       <View style={{ gap: spacing.md }}>
         {paymentLabel ? (
           <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
@@ -547,16 +573,6 @@ export function EditSheet({
             {error}
           </Text>
         ) : null}
-        {!disabled ? (
-          <Button
-            label={busy ? common.saving : common.save}
-            disabled={!valid || busy}
-            onPress={() => onSave(local)}
-          />
-        ) : null}
-        {onDelete && !local.readOnly && !local.locked ? (
-          <Button variant="danger" label={copy.deleteRow} onPress={onDelete} />
-        ) : null}
       </View>
     </BottomSheet>
   );
@@ -567,10 +583,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderTopWidth: 1,
     paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm,
+    paddingHorizontal: spacing.xs,
   },
-  tile: { flex: 1, gap: 2 },
+  tileWrap: { flex: 1, flexDirection: "row", alignItems: "center" },
+  tile: { flex: 1, gap: 2, alignItems: "center", paddingHorizontal: spacing.sm },
+  divider: { width: 1, alignSelf: "stretch", marginVertical: spacing.xxs },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",

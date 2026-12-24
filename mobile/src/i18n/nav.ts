@@ -16,7 +16,6 @@ export const nav = {
     settings: "Configurações",
     planning: "Planejar: limites e metas",
     cards: "Cartões e faturas",
-    family: "Família",
     accounts: "Contas do banco",
     notifications: "Notificações",
     security: "Segurança e biometria",
@@ -26,7 +25,7 @@ export const nav = {
     themeLight: "Claro",
     themeDark: "Escuro",
     themeSystem: "Sistema",
-    loadingProfile: "Carregando dados…",
+    loadingProfile: "Carregando seu perfil…",
     fallbackName: "Sua conta",
   },
 } as const;

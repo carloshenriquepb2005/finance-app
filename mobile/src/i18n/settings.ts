@@ -1,0 +1,25 @@
+/** "Minha conta" (settings/account). */
+export const settings = {
+  personalInfo: "Informações pessoais",
+  name: "Nome",
+  email: "E-mail",
+  editInfo: "Editar informações",
+  saveChanges: "Salvar alterações",
+  saved: "Dados atualizados ✓",
+  myAccounts: "Minhas contas",
+  noAccounts: "Você ainda não cadastrou nenhuma conta.",
+  addAccount: "Adicionar nova conta",
+  deactivate: (name: string) => `Desativar ${name}`,
+  deleteHint: "Para excluir sua conta, digite EXCLUIR no campo abaixo.",
+  deleteConfirmLabel: "Digite EXCLUIR para confirmar",
+  deleteAccount: "Excluir minha conta",
+  accountTypes: {
+    CHECKING: "Conta corrente",
+    WALLET: "Carteira",
+    SAVINGS: "Poupança",
+    INVESTMENT: "Investimento",
+    CASH: "Dinheiro",
+    DIGITAL: "Conta digital",
+    OTHER: "Outra",
+  } as Record<string, string>,
+} as const;

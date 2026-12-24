@@ -6,7 +6,6 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,13 +17,15 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LoadingState } from "../../src/components/screen-state";
 import { useToast } from "../../src/components/toast";
-import { MoneyInput } from "../../src/components/money-input";
-import { Segmented } from "../../src/components/segmented";
+import { ACCOUNT_KINDS, CreateResourceSheet } from "../../src/components/create-resource-sheet";
 import { confirmAction } from "../../src/components/ui";
-import { entry } from "../../src/i18n/entry";
+import { ExportSheet } from "../../src/components/export-sheet";
+import { exportCopy } from "../../src/i18n/export";
+import { localMonth } from "../../src/utils/date";
+import { settings as t } from "../../src/i18n/settings";
+import { isSavingsAccount } from "../../src/services/finance";
 import { useAuth } from "../../src/providers/auth-provider";
-import { api, apiFile } from "../../src/services/api";
-import { saveFile } from "../../src/services/files";
+import { api } from "../../src/services/api";
 import { useTheme } from "../../src/theme/theme-provider";
 import { common } from "../../src/i18n/common";
 import { radius, spacing } from "../../src/theme/tokens";
@@ -76,14 +77,13 @@ function AccountSettings() {
   const client = useQueryClient();
   const toast = useToast();
   const [deleteText, setDeleteText] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
   const profile = useQuery({
     queryKey: ["profile"],
     queryFn: () => api<Profile>("/profile"),
   });
-  const [name, setName] = useState<string>();
-  const [accountName, setAccountName] = useState("");
-  const [initialBalance, setInitialBalance] = useState("");
-  const [accountType, setAccountType] = useState<"CHECKING" | "SAVINGS" | "INVESTMENT">("CHECKING");
   type Account = {
     id: string;
     name: string;
@@ -94,17 +94,16 @@ function AccountSettings() {
     queryKey: ["accounts"],
     queryFn: () => api<Account[]>("/accounts"),
   });
-  const effectiveName = name ?? profile.data?.name ?? "";
   const save = useMutation({
     mutationFn: () =>
       api<Profile>("/profile", {
         method: "PATCH",
-        body: JSON.stringify({ name: effectiveName.trim() }),
+        body: JSON.stringify({ name: name.trim() }),
       }),
     onSuccess: (data) => {
       client.setQueryData(["profile"], data);
-      setName(data.name);
-      toast("Dados atualizados ✓");
+      setEditing(false);
+      toast(t.saved);
     },
   });
   const remove = useMutation({
@@ -118,78 +117,76 @@ function AccountSettings() {
       router.replace("/(auth)/sign-in");
     },
   });
-  const createAccount = useMutation({
-    mutationFn: () =>
-      api<Account>("/accounts", {
-        method: "POST",
-        body: JSON.stringify({
-          name: accountName.trim(),
-          type: accountType,
-          initialBalance: initialBalance || "0.00",
-          color: "#5B5CE2",
-          icon: accountType === "CHECKING" ? "wallet" : "cash",
-        }),
-      }),
-    onSuccess: async () => {
-      setAccountName("");
-      setInitialBalance("");
-      setAccountType("CHECKING");
-      // Every screen that lists accounts (entry form, month wizard) refreshes.
-      await client.invalidateQueries({ queryKey: ["accounts"] });
-    },
-  });
   const deactivateAccount = useMutation({
     mutationFn: (id: string) => api(`/accounts/${id}`, { method: "DELETE" }),
     onSuccess: () => accounts.refetch(),
   });
-  if (profile.isLoading) return <LoadingState />;
+  if (profile.isLoading) return <LoadingState label={common.loadingMessages.account} />;
+  const startEditing = () => {
+    setName(profile.data?.name ?? "");
+    save.reset();
+    setEditing(true);
+  };
+  const inputColors = {
+    color: colors.text,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  };
+  const problem = save.error ?? remove.error ?? deactivateAccount.error;
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={[styles.label, { color: colors.text }]}>Nome</Text>
-      <TextInput
-        value={effectiveName}
-        onChangeText={setName}
-        style={[
-          styles.input,
-          {
-            color: colors.text,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-          },
-        ]}
-      />
-      <Text style={[styles.label, { color: colors.text }]}>E-mail</Text>
-      <View
-        style={[
-          styles.readonly,
-          { borderColor: colors.border, backgroundColor: colors.surface },
-        ]}
-      >
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={[styles.sectionTitle, { color: colors.text, marginTop: 0 }]}>
+        {t.personalInfo}
+      </Text>
+      <Text style={[styles.label, { color: colors.text }]}>{t.name}</Text>
+      {editing ? (
+        <TextInput
+          accessibilityLabel={t.name}
+          value={name}
+          onChangeText={setName}
+          maxLength={80}
+          autoFocus
+          style={[styles.input, inputColors]}
+        />
+      ) : (
+        <View style={[styles.readonly, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+          <Text style={{ color: colors.text }}>{profile.data?.name}</Text>
+        </View>
+      )}
+      <Text style={[styles.label, { color: colors.text }]}>{t.email}</Text>
+      <View style={[styles.readonly, { borderColor: colors.border, backgroundColor: colors.surface }]}>
         <Text style={{ color: colors.textMuted }}>{profile.data?.email}</Text>
       </View>
-      {save.error ||
-      remove.error ||
-      createAccount.error ||
-      deactivateAccount.error ? (
-        <Text style={{ color: colors.danger }}>
-          {
-            (
-              save.error ??
-              remove.error ??
-              createAccount.error ??
-              deactivateAccount.error
-            )?.message
-          }
-        </Text>
+      {problem ? <Text style={{ color: colors.danger }}>{problem.message}</Text> : null}
+      {editing ? (
+        <>
+          <ActionButton
+            label={save.isPending ? common.saving : t.saveChanges}
+            onPress={() => save.mutate()}
+            disabled={name.trim().length < 2 || save.isPending}
+          />
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setEditing(false)}
+            style={[styles.softButton, { backgroundColor: colors.primarySoft }]}
+          >
+            <Text style={{ color: colors.primary, fontWeight: "800" }}>{common.cancel}</Text>
+          </Pressable>
+        </>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={startEditing}
+          style={[styles.softButton, { backgroundColor: colors.primarySoft }]}
+        >
+          <Ionicons name="create-outline" size={20} color={colors.primary} />
+          <Text style={{ color: colors.primary, fontWeight: "800" }}>{t.editInfo}</Text>
+        </Pressable>
+      )}
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>{t.myAccounts}</Text>
+      {accounts.data && !accounts.data.length ? (
+        <Text style={{ color: colors.textMuted }}>{t.noAccounts}</Text>
       ) : null}
-      <ActionButton
-        label={save.isPending ? "Salvando…" : "Salvar alterações"}
-        onPress={() => save.mutate()}
-        disabled={effectiveName.trim().length < 2 || save.isPending}
-      />
-      <Text style={[styles.sectionTitle, { color: colors.text }]}>
-        Minhas contas
-      </Text>
       {(accounts.data ?? []).map((account) => (
         <View
           key={account.id}
@@ -198,17 +195,21 @@ function AccountSettings() {
             { borderColor: colors.border, backgroundColor: colors.surface },
           ]}
         >
-          <Ionicons name="wallet-outline" size={21} color={colors.primary} />
+          <Ionicons
+            name={isSavingsAccount(account) ? "cash-outline" : "wallet-outline"}
+            size={21}
+            color={colors.primary}
+          />
           <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.text, fontWeight: "700" }}>
-              {account.name}
-            </Text>
+            <Text style={{ color: colors.text, fontWeight: "700" }}>{account.name}</Text>
             <Text style={{ color: colors.textMuted }}>
-              {formatCurrency(account.currentBalance)}
+              {t.accountTypes[account.type] ?? account.type} · {formatCurrency(account.currentBalance)}
             </Text>
           </View>
           <Pressable
-            accessibilityLabel={`Desativar ${account.name}`}
+            accessibilityRole="button"
+            accessibilityLabel={t.deactivate(account.name)}
+            hitSlop={spacing.sm}
             onPress={() =>
               confirmAction(
                 common.dialogs.deactivateAccountBody,
@@ -221,56 +222,25 @@ function AccountSettings() {
           </Pressable>
         </View>
       ))}
-      <TextInput
-        value={accountName}
-        onChangeText={setAccountName}
-        placeholder="Nome da nova conta"
-        placeholderTextColor={colors.textMuted}
-        style={[
-          styles.input,
-          {
-            color: colors.text,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-          },
-        ]}
-      />
-      <Segmented
-        label={entry.accountType.label}
-        value={accountType}
-        onChange={setAccountType}
-        options={[
-          { value: "CHECKING", label: entry.accountType.CHECKING },
-          { value: "SAVINGS", label: entry.accountType.SAVINGS },
-          { value: "INVESTMENT", label: entry.accountType.INVESTMENT },
-        ]}
-      />
-      <MoneyInput
-        size="normal"
-        label={entry.accountType.initialBalance}
-        value={initialBalance}
-        onChange={setInitialBalance}
-      />
       <ActionButton
-        label={createAccount.isPending ? "Criando…" : "Criar conta"}
+        label={t.addAccount}
         icon="add-circle-outline"
-        onPress={() => createAccount.mutate()}
-        disabled={accountName.trim().length < 2 || createAccount.isPending}
+        onPress={() => setAdding(true)}
       />
-      <Text style={{ color: colors.textMuted }}>
-        Para excluir sua conta, digite EXCLUIR no campo abaixo.
-      </Text>
+      <CreateResourceSheet
+        visible={adding}
+        kinds={ACCOUNT_KINDS}
+        onClose={() => setAdding(false)}
+      />
+      <Text style={{ color: colors.textMuted, marginTop: spacing.xl }}>{t.deleteHint}</Text>
       <TextInput
-        accessibilityLabel="Digite EXCLUIR para confirmar"
+        accessibilityLabel={t.deleteConfirmLabel}
         autoCapitalize="characters"
         value={deleteText}
         onChangeText={setDeleteText}
         placeholder="EXCLUIR"
         placeholderTextColor={colors.textMuted}
-        style={[
-          styles.input,
-          { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface },
-        ]}
+        style={[styles.input, inputColors]}
       />
       <Pressable
         accessibilityRole="button"
@@ -290,9 +260,7 @@ function AccountSettings() {
           },
         ]}
       >
-        <Text style={{ color: colors.danger, fontWeight: "800" }}>
-          Excluir minha conta
-        </Text>
+        <Text style={{ color: colors.danger, fontWeight: "800" }}>{t.deleteAccount}</Text>
       </Pressable>
     </ScrollView>
   );
@@ -357,63 +325,16 @@ function SecuritySettings() {
 
 function ExportSettings() {
   const { colors } = useTheme();
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const csv = async () => {
-    setBusy(true);
-    try {
-      const content = await apiFile("/exports/transactions.csv");
-      await saveFile(content, "finora-lancamentos.csv", "text/csv", "Lançamentos Finora");
-      setMessage("Exportação concluída.");
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Falha na exportação.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  const pdf = async () => {
-    setBusy(true);
-    try {
-      const content = await apiFile("/exports/monthly-report.pdf");
-      await saveFile(content, "finora-relatorio.pdf", "application/pdf", "Relatório Finora");
-      setMessage(
-        Platform.OS === "web"
-          ? "Relatório baixado."
-          : "Relatório pronto. Escolha onde salvar ou com qual app abrir.",
-      );
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Falha na exportação.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [open, setOpen] = useState(false);
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Text style={{ color: colors.textMuted }}>
-        Seus arquivos são gerados sob demanda e contêm somente os dados da sua
-        conta.
-      </Text>
+      <Text style={{ color: colors.textMuted }}>{exportCopy.settingsHint}</Text>
       <ActionButton
-        label="Exportar lançamentos (CSV)"
-        icon="document-text-outline"
-        disabled={busy}
-        onPress={() => void csv()}
+        label={exportCopy.buttonLabel}
+        icon="download-outline"
+        onPress={() => setOpen(true)}
       />
-      <ActionButton
-        label="Baixar relatório mensal (PDF)"
-        icon="document-outline"
-        disabled={busy}
-        onPress={() => void pdf()}
-      />
-      {message ? (
-        <Text accessibilityRole="alert" style={{ color: colors.text }}>
-          {message}
-        </Text>
-      ) : null}
+      <ExportSheet visible={open} onClose={() => setOpen(false)} month={localMonth()} />
     </ScrollView>
   );
 }
@@ -545,13 +466,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  softButton: {
+    height: 54,
+    borderRadius: radius.lg,
+    flexDirection: "row",
+    gap: spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   dangerButton: {
     height: 54,
     borderWidth: 1,
     borderRadius: radius.lg,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: spacing.xl,
   },
   row: {
     flexDirection: "row",

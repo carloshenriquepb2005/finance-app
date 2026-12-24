@@ -13,6 +13,7 @@ import { PaymentConfirmations } from "../../src/components/payment-confirmations
 import { PendingInviteDialog } from "../../src/components/pending-invite";
 import { layout, typography } from "../../src/theme/tokens";
 import { useTheme } from "../../src/theme/theme-provider";
+import { sheetHome } from "../../src/utils/sheet-home";
 
 export default function TabsLayout() {
   const { colors } = useTheme();
@@ -65,6 +66,11 @@ export default function TabsLayout() {
         />
         <Tabs.Screen
           name="sheet"
+          listeners={{
+            // "Lançamentos" always opens the month's summary cards, even when
+            // a section or the full sheet was left open.
+            tabPress: () => sheetHome.request(),
+          }}
           options={{
             title: nav.tabs.sheet,
             tabBarIcon: icon("grid-outline"),
@@ -108,8 +114,11 @@ export default function TabsLayout() {
           }}
         />
         <Tabs.Screen
-          name="cards"
-          options={{ title: nav.tabs.cards, tabBarIcon: icon("card-outline") }}
+          name="family"
+          options={{
+            title: nav.tabs.family,
+            tabBarIcon: icon("people-outline"),
+          }}
         />
         <Tabs.Screen
           name="profile"
@@ -135,11 +144,11 @@ export default function TabsLayout() {
           }}
         />
         <Tabs.Screen
-          name="family"
+          name="cards"
           options={{
-            title: nav.tabs.family,
+            title: nav.tabs.cards,
             href: onlyDesktop,
-            tabBarIcon: icon("people-outline"),
+            tabBarIcon: icon("card-outline"),
           }}
         />
       </Tabs>

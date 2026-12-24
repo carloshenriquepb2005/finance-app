@@ -35,7 +35,7 @@ export const importer = {
   chooseAccount2: "Com qual conta?",
   chooseInvoice: "Qual fatura foi paga?",
   noInvoices: "Não há faturas em aberto.",
-  noSavings: "Crie uma conta de poupança primeiro.",
+  noSavings: "Você ainda não tem uma poupança. Toque em \"+ Nova\" para criar uma.",
   matchWith: "Lançamento que você já fez",
   matchNone: "Não achei um lançamento igual. Escolha outra opção.",
   learn: "Fazer igual para os próximos parecidos",

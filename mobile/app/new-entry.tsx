@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -21,6 +21,7 @@ import { Segmented } from "../src/components/segmented";
 import { Stepper } from "../src/components/stepper";
 import { useToast } from "../src/components/toast";
 import { Button, DescriptionField, ErrorText } from "../src/components/ui";
+import { SAVINGS_KINDS, SPEND_KINDS } from "../src/components/create-resource-sheet";
 import { common } from "../src/i18n/common";
 import { entry } from "../src/i18n/entry";
 import { api } from "../src/services/api";
@@ -32,7 +33,6 @@ import {
   loadLastPayment,
   rememberCategory,
   rememberPayment,
-  useCreateSavings,
   type PaymentChoice,
 } from "../src/services/finance";
 import { demoMode } from "../src/services/supabase";
@@ -68,10 +68,6 @@ export default function AddScreen() {
   const accounts = useAccounts("mine");
   const postable = usePostable();
   const categories = useCategories();
-  const createSavings = useCreateSavings((account) => {
-    setSavingTo(account.id);
-    toast(entry.savingsCreated);
-  });
 
   const ownAccounts = useMemo(() => accounts.data ?? [], [accounts.data]);
   // Own accounts and cards plus the ones the family shared with this person.
@@ -247,20 +243,9 @@ export default function AddScreen() {
             ]}
           />
           {noAccount ? (
-            <View style={{ gap: spacing.sm }}>
-              <Text style={{ color: colors.text, fontSize: typography.body }}>
-                {entry.needAccount}
-              </Text>
-              <Button
-                label={entry.createAccount}
-                onPress={() =>
-                  router.replace({
-                    pathname: "/settings/[section]",
-                    params: { section: "account" },
-                  })
-                }
-              />
-            </View>
+            <Text style={{ color: colors.text, fontSize: typography.body }}>
+              {entry.needAccount}
+            </Text>
           ) : null}
           <MoneyInput
             label={entry.amount}
@@ -281,32 +266,24 @@ export default function AddScreen() {
                 accounts={spendAccounts}
                 cards={[]}
                 allowCards={false}
+                creatable={SPEND_KINDS}
                 value={payment}
                 onChange={setPayment}
               />
-              {savingsAccounts.length ? (
-                <PaymentPicker
-                  label={entry.savingTo}
-                  accounts={savingsAccounts}
-                  cards={[]}
-                  allowCards={false}
-                  value={savingTo ? { kind: "account", id: savingTo } : null}
-                  onChange={(choice) => setSavingTo(choice.id)}
-                />
-              ) : (
-                <View style={{ gap: spacing.sm }}>
-                  <Text style={{ color: colors.text, fontSize: typography.body }}>
-                    {entry.noSavings}
-                  </Text>
-                  <Button
-                    variant="success"
-                    label={createSavings.isPending ? entry.creatingSavings : entry.createSavings}
-                    disabled={createSavings.isPending}
-                    onPress={() => createSavings.mutate()}
-                  />
-                  <ErrorText error={createSavings.error} />
-                </View>
+              {savingsAccounts.length ? null : (
+                <Text style={{ color: colors.text, fontSize: typography.body }}>
+                  {entry.noSavings}
+                </Text>
               )}
+              <PaymentPicker
+                label={entry.savingTo}
+                accounts={savingsAccounts}
+                cards={[]}
+                allowCards={false}
+                creatable={SAVINGS_KINDS}
+                value={savingTo ? { kind: "account", id: savingTo } : null}
+                onChange={(choice) => setSavingTo(choice.id)}
+              />
             </>
           ) : (
             <>

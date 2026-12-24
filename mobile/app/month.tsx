@@ -9,6 +9,7 @@ import { LineEditor, type Line } from "../src/components/line-editor";
 import { MonthGrid } from "../src/components/month-grid";
 import { MoneyInput } from "../src/components/money-input";
 import { PaymentPicker } from "../src/components/payment-picker";
+import { SAVINGS_KINDS, SPEND_KINDS } from "../src/components/create-resource-sheet";
 import { StepHeader } from "../src/components/step-header";
 import { useToast } from "../src/components/toast";
 import { Button, ErrorText } from "../src/components/ui";
@@ -19,7 +20,6 @@ import {
   invalidateFinance,
   isSavingsAccount,
   saveBatch,
-  useCreateSavings,
   useSheet,
   type BatchItem,
 } from "../src/services/finance";
@@ -35,6 +35,7 @@ import {
   shiftMonth,
 } from "../src/utils/date";
 import { goBackOr } from "../src/utils/navigation";
+import { sheetHome } from "../src/utils/sheet-home";
 
 type CardState = { onlyTotal: boolean; total: string; lines: Line[] };
 type Draft = {
@@ -105,10 +106,6 @@ export default function MonthWizard() {
   /** Steps where the person tried to continue with something missing. */
   const [tried, setTried] = useState<Record<string, boolean>>({});
   const loaded = useRef(false);
-  const createSavings = useCreateSavings((account) => {
-    setDraft((d) => ({ ...d, savingTo: account.id }));
-    toast(entry.savingsCreated);
-  });
 
   const spend = useMemo(
     () => (accounts.data ?? []).filter((item) => !isSavingsAccount(item)),
@@ -248,6 +245,7 @@ export default function MonthWizard() {
       await AsyncStorage.removeItem(DRAFT_KEY);
       await invalidateFinance(client);
       toast(t.review.saved(result.created));
+      sheetHome.request();
       router.replace("/(tabs)/sheet");
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : common.genericError;
@@ -320,7 +318,7 @@ export default function MonthWizard() {
       return (
         <View style={{ gap: spacing.lg }}>
           <StepHeader stepLabel={stepLabel} current={step + 1} total={steps.length} title={text.title} hint={text.hint} tone={income ? "success" : "danger"} />
-          <PaymentPicker label={text.account} accounts={postableSpend} cards={[]} allowCards={false} value={draft.accountId ? { kind: "account", id: draft.accountId } : null} onChange={(choice) => patch({ accountId: choice.id })} />
+          <PaymentPicker label={text.account} accounts={postableSpend} cards={[]} allowCards={false} creatable={SPEND_KINDS} value={draft.accountId ? { kind: "account", id: draft.accountId } : null} onChange={(choice) => patch({ accountId: choice.id })} />
           {draft[field].map((line, index) => (
             <LineEditor
               key={line.key}
@@ -380,20 +378,11 @@ export default function MonthWizard() {
         <View style={{ gap: spacing.lg }}>
           <StepHeader stepLabel={stepLabel} current={step + 1} total={steps.length} title={t.saving.title} hint={t.saving.hint} />
           <MoneyInput label={t.saving.amount} value={draft.savingAmount} onChange={(savingAmount) => patch({ savingAmount })} />
-          {savings.length ? (
-            <>
-              <PaymentPicker label={t.saving.from} accounts={spend} cards={[]} allowCards={false} value={draft.savingFrom ? { kind: "account", id: draft.savingFrom } : null} onChange={(choice) => patch({ savingFrom: choice.id })} />
-              <PaymentPicker label={t.saving.to} accounts={savings} cards={[]} allowCards={false} value={draft.savingTo ? { kind: "account", id: draft.savingTo } : null} onChange={(choice) => patch({ savingTo: choice.id })} />
-            </>
-          ) : (
-            <Button
-              variant="success"
-              label={createSavings.isPending ? entry.creatingSavings : entry.createSavings}
-              disabled={createSavings.isPending}
-              onPress={() => createSavings.mutate()}
-            />
+          <PaymentPicker label={t.saving.from} accounts={spend} cards={[]} allowCards={false} creatable={SPEND_KINDS} value={draft.savingFrom ? { kind: "account", id: draft.savingFrom } : null} onChange={(choice) => patch({ savingFrom: choice.id })} />
+          {savings.length ? null : (
+            <Text style={{ color: colors.textMuted, fontSize: typography.body }}>{entry.noSavings}</Text>
           )}
-          <ErrorText error={createSavings.error} />
+          <PaymentPicker label={t.saving.to} accounts={savings} cards={[]} allowCards={false} creatable={SAVINGS_KINDS} value={draft.savingTo ? { kind: "account", id: draft.savingTo } : null} onChange={(choice) => patch({ savingTo: choice.id })} />
           <Button variant="soft" label={t.saving.none} onPress={() => { patch({ savingAmount: "" }); setStep(step + 1); }} />
         </View>
       );

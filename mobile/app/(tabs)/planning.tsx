@@ -113,7 +113,7 @@ export default function PlanningScreen() {
     onSuccess: () => budgets.refetch(),
   });
 
-  if (budgets.isLoading || goals.isLoading) return <LoadingState />;
+  if (budgets.isLoading || goals.isLoading) return <LoadingState label={common.loadingMessages.planning} />;
   if (budgets.isError || goals.isError)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>

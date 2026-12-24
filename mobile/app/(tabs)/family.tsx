@@ -405,7 +405,7 @@ function Sharing({ family }: { family: Family }) {
 
 export default function FamilyScreen() {
   const query = useFamily();
-  if (query.isLoading) return <LoadingState />;
+  if (query.isLoading) return <LoadingState label={common.loadingMessages.family} />;
   if (query.isError || !query.data)
     return (
       <ErrorState
@@ -415,7 +415,7 @@ export default function FamilyScreen() {
     );
   const { family } = query.data;
   return (
-    <Screen title={family?.name ?? t.title} back="/(tabs)/profile">
+    <Screen title={family?.name ?? t.title}>
       {family ? (
         <>
           <Members family={family} />

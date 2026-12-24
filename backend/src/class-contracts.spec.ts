@@ -170,7 +170,7 @@ describe('class contracts', () => {
       [CategoriesService, ['list', 'create', 'deactivate']],
       [CreditCardsService, ['list', 'create', 'addPurchase', 'payInvoice']],
       [DashboardService, ['summary']],
-      [ExportsService, ['csv', 'pdf']],
+      [ExportsService, ['csv', 'report', 'pdf']],
       [GoalsService, ['list', 'create', 'contribute']],
       [
         NotificationsService,
@@ -188,7 +188,7 @@ describe('class contracts', () => {
         TransactionsService,
         ['list', 'get', 'create', 'update', 'remove', 'duplicate'],
       ],
-      [TransfersService, ['create', 'remove']],
+      [TransfersService, ['create', 'update', 'remove']],
     ];
     for (const [Type, methods] of expected)
       expect(Object.getOwnPropertyNames(Type.prototype)).toEqual(
