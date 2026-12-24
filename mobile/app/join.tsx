@@ -1,85 +1,67 @@
+import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Redirect, router, useLocalSearchParams } from "expo-router";
+import { Redirect, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Text } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { LoadingState } from "../src/components/screen-state";
-import { Button, Card, ErrorText, Screen } from "../src/components/ui";
+import { Button, Card, Screen } from "../src/components/ui";
 import { copy } from "../src/i18n/family";
-import { api } from "../src/services/api";
-import { pendingInviteKey } from "../src/services/pending-invite";
 import { useAuth } from "../src/providers/auth-provider";
+import { pendingInviteKey } from "../src/services/pending-invite";
 import { demoMode } from "../src/services/supabase";
 import { useTheme } from "../src/theme/theme-provider";
+import { spacing, typography } from "../src/theme/tokens";
 
 const t = copy.family.join;
 
+/** A phone browser (the link was opened outside the app). */
+const phoneBrowser = () =>
+  Platform.OS === "web" &&
+  typeof navigator !== "undefined" &&
+  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+/**
+ * Where invite links land. The code is kept across sign-in / sign-up and the
+ * app then asks, in a dialog, whether to join (see PendingInviteDialog).
+ */
 export default function JoinFamilyScreen() {
   const { code } = useLocalSearchParams<{ code?: string }>();
   const { session, loading } = useAuth();
   const { colors } = useTheme();
-  const client = useQueryClient();
   const [stored, setStored] = useState(false);
-  const signedOut = !loading && !session && !demoMode;
+  const [stayOnWeb, setStayOnWeb] = useState(!phoneBrowser());
 
   useEffect(() => {
-    // Keep the invite across sign-in / sign-up; the tabs layout picks it up.
-    if (signedOut && code)
-      void AsyncStorage.setItem(pendingInviteKey, code).then(() =>
-        setStored(true),
-      );
-    if (!signedOut && !loading) void AsyncStorage.removeItem(pendingInviteKey);
-  }, [code, loading, signedOut]);
-
-  const preview = useQuery({
-    queryKey: ["invite-preview", code],
-    enabled: Boolean(code) && Boolean(session),
-    retry: false,
-    queryFn: () =>
-      api<{ familyName: string }>("/families/invites/preview", {
-        method: "POST",
-        body: JSON.stringify({ token: code }),
-      }),
-  });
-  const accept = useMutation({
-    mutationFn: () =>
-      api("/families/invites/accept", {
-        method: "POST",
-        body: JSON.stringify({ token: code }),
-      }),
-    onSuccess: async () => {
-      await client.invalidateQueries();
-      router.replace("/(tabs)/family");
-    },
-  });
+    if (!code || demoMode) return;
+    void AsyncStorage.setItem(pendingInviteKey, code).then(() => setStored(true));
+  }, [code]);
 
   if (!code || demoMode) return <Redirect href="/" />;
-  if (loading || (signedOut && !stored)) return <LoadingState />;
-  if (signedOut) return <Redirect href="/(auth)/sign-in" />;
-  if (preview.isLoading) return <LoadingState />;
-  return (
-    <Screen title={t.title} back="/(tabs)">
-      <ErrorText error={preview.error} />
-      {preview.data ? (
+  if (!stayOnWeb)
+    return (
+      <Screen title={copy.family.title}>
         <Card>
-          <Text style={{ color: colors.textMuted }}>{t.invitedTo}</Text>
-          <Text style={{ color: colors.text, fontSize: 22, fontWeight: "800" }}>
-            {preview.data.familyName}
-          </Text>
-          <Text style={{ color: colors.text }}>{t.consent}</Text>
-          <ErrorText error={accept.error} />
+          <View style={{ alignItems: "center", gap: spacing.sm }}>
+            <Ionicons name="people-circle-outline" size={64} color={colors.primary} />
+            <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.title, textAlign: "center" }}>
+              {t.webTitle}
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: typography.body, textAlign: "center" }}>
+              {t.webHint}
+            </Text>
+          </View>
           <Button
-            label={t.accept}
-            disabled={accept.isPending}
-            onPress={() => accept.mutate()}
+            label={t.openApp}
+            onPress={() => {
+              window.location.href = `finora://join?code=${encodeURIComponent(code)}`;
+            }}
           />
+          <Button label={t.continueWeb} variant="soft" onPress={() => setStayOnWeb(true)} />
         </Card>
-      ) : null}
-      <Button
-        label={t.decline}
-        variant="soft"
-        onPress={() => router.replace("/(tabs)")}
-      />
-    </Screen>
-  );
+      </Screen>
+    );
+  if (loading || !stored) return <LoadingState />;
+  if (!session) return <Redirect href="/(auth)/sign-in" />;
+  return <Redirect href="/(tabs)" />;
 }
+

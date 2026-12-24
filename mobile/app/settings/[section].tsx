@@ -9,7 +9,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Switch,
   Text,
@@ -19,13 +18,18 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LoadingState } from "../../src/components/screen-state";
 import { useToast } from "../../src/components/toast";
+import { MoneyInput } from "../../src/components/money-input";
+import { Segmented } from "../../src/components/segmented";
 import { confirmAction } from "../../src/components/ui";
+import { entry } from "../../src/i18n/entry";
 import { useAuth } from "../../src/providers/auth-provider";
 import { api, apiFile } from "../../src/services/api";
+import { saveFile } from "../../src/services/files";
 import { useTheme } from "../../src/theme/theme-provider";
+import { common } from "../../src/i18n/common";
 import { radius, spacing } from "../../src/theme/tokens";
 import type { Profile } from "../../src/types/api";
-import { formatCurrency, parseMoneyInput } from "../../src/utils/currency";
+import { formatCurrency } from "../../src/utils/currency";
 import { goBackOr } from "../../src/utils/navigation";
 
 const titles: Record<string, string> = {
@@ -78,7 +82,8 @@ function AccountSettings() {
   });
   const [name, setName] = useState<string>();
   const [accountName, setAccountName] = useState("");
-  const [initialBalance, setInitialBalance] = useState("0");
+  const [initialBalance, setInitialBalance] = useState("");
+  const [accountType, setAccountType] = useState<"CHECKING" | "SAVINGS" | "INVESTMENT">("CHECKING");
   type Account = {
     id: string;
     name: string;
@@ -119,16 +124,18 @@ function AccountSettings() {
         method: "POST",
         body: JSON.stringify({
           name: accountName.trim(),
-          type: "CHECKING",
-          initialBalance: parseMoneyInput(initialBalance) || "0.00",
+          type: accountType,
+          initialBalance: initialBalance || "0.00",
           color: "#5B5CE2",
-          icon: "wallet",
+          icon: accountType === "CHECKING" ? "wallet" : "cash",
         }),
       }),
     onSuccess: async () => {
       setAccountName("");
-      setInitialBalance("0");
-      await accounts.refetch();
+      setInitialBalance("");
+      setAccountType("CHECKING");
+      // Every screen that lists accounts (entry form, month wizard) refreshes.
+      await client.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
   const deactivateAccount = useMutation({
@@ -204,8 +211,9 @@ function AccountSettings() {
             accessibilityLabel={`Desativar ${account.name}`}
             onPress={() =>
               confirmAction(
-                "Desativar esta conta? Ela precisa estar com saldo zero.",
+                common.dialogs.deactivateAccountBody,
                 () => deactivateAccount.mutate(account.id),
+                { title: common.dialogs.deactivateAccount, confirmLabel: common.dialogs.deactivate },
               )
             }
           >
@@ -227,30 +235,27 @@ function AccountSettings() {
           },
         ]}
       />
-      <TextInput
-        value={initialBalance}
-        onChangeText={setInitialBalance}
-        keyboardType="decimal-pad"
-        placeholder="Saldo inicial"
-        placeholderTextColor={colors.textMuted}
-        style={[
-          styles.input,
-          {
-            color: colors.text,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-          },
+      <Segmented
+        label={entry.accountType.label}
+        value={accountType}
+        onChange={setAccountType}
+        options={[
+          { value: "CHECKING", label: entry.accountType.CHECKING },
+          { value: "SAVINGS", label: entry.accountType.SAVINGS },
+          { value: "INVESTMENT", label: entry.accountType.INVESTMENT },
         ]}
+      />
+      <MoneyInput
+        size="normal"
+        label={entry.accountType.initialBalance}
+        value={initialBalance}
+        onChange={setInitialBalance}
       />
       <ActionButton
         label={createAccount.isPending ? "Criando…" : "Criar conta"}
         icon="add-circle-outline"
         onPress={() => createAccount.mutate()}
-        disabled={
-          accountName.trim().length < 2 ||
-          (initialBalance.trim() !== "" && parseMoneyInput(initialBalance) === "") ||
-          createAccount.isPending
-        }
+        disabled={accountName.trim().length < 2 || createAccount.isPending}
       />
       <Text style={{ color: colors.textMuted }}>
         Para excluir sua conta, digite EXCLUIR no campo abaixo.
@@ -272,8 +277,9 @@ function AccountSettings() {
         disabled={deleteText.trim().toUpperCase() !== "EXCLUIR" || remove.isPending}
         onPress={() =>
           confirmAction(
-            "Excluir a conta definitivamente? Todos os seus dados financeiros serão apagados e isso não pode ser desfeito.",
+            common.dialogs.deleteProfileBody,
             () => remove.mutate(),
+            { title: common.dialogs.deleteProfile, confirmLabel: common.dialogs.deleteProfileConfirm },
           )
         }
         style={[
@@ -356,14 +362,8 @@ function ExportSettings() {
   const csv = async () => {
     setBusy(true);
     try {
-      const content = await api<string>("/exports/transactions.csv");
-      if (Platform.OS === "web")
-        downloadWeb(
-          new Blob([content], { type: "text/csv;charset=utf-8" }),
-          "finora-transactions.csv",
-        );
-      else
-        await Share.share({ title: "Lançamentos Finora", message: content });
+      const content = await apiFile("/exports/transactions.csv");
+      await saveFile(content, "finora-lancamentos.csv", "text/csv", "Lançamentos Finora");
       setMessage("Exportação concluída.");
     } catch (error) {
       setMessage(
@@ -377,13 +377,12 @@ function ExportSettings() {
     setBusy(true);
     try {
       const content = await apiFile("/exports/monthly-report.pdf");
-      if (Platform.OS === "web") {
-        downloadWeb(content, "finora-report.pdf");
-        setMessage("Relatório baixado.");
-      } else
-        setMessage(
-          "O PDF pode ser baixado pela versão web; no celular, use o CSV para compartilhar agora.",
-        );
+      await saveFile(content, "finora-relatorio.pdf", "application/pdf", "Relatório Finora");
+      setMessage(
+        Platform.OS === "web"
+          ? "Relatório baixado."
+          : "Relatório pronto. Escolha onde salvar ou com qual app abrir.",
+      );
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Falha na exportação.",
@@ -417,15 +416,6 @@ function ExportSettings() {
       ) : null}
     </ScrollView>
   );
-}
-
-function downloadWeb(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 function HelpSettings() {

@@ -18,9 +18,29 @@ export function detectFormat(fileName: string, buffer: Buffer): StatementKind {
   if (buffer.subarray(0, 5).toString('latin1') === '%PDF-') return 'PDF';
   const head = buffer.subarray(0, 4000).toString('latin1');
   if (/OFXHEADER|<OFX/i.test(head)) return 'OFX';
-  if (/[.](csv|txt)$/i.test(fileName)) return 'CSV';
+  if (/[.](csv|txt)$/i.test(fileName) || looksLikeCsv(head)) return 'CSV';
   throw new BadRequestException(
     'Formato não reconhecido. Envie um arquivo OFX, CSV ou PDF do extrato.',
+  );
+}
+
+/**
+ * Phones may send the file under a cache name without ".csv": plain text
+ * whose first lines all use the same separator is read as CSV.
+ */
+function looksLikeCsv(head: string): boolean {
+  const binary = [...head].some((char) => {
+    const code = char.charCodeAt(0);
+    return code < 9 || (code > 13 && code < 32);
+  });
+  if (binary) return false;
+  const lines = head
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .slice(0, 5);
+  if (lines.length < 2) return false;
+  return [';', ',', '\t'].some((separator) =>
+    lines.every((line) => line.includes(separator)),
   );
 }
 

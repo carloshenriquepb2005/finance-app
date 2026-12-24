@@ -8,15 +8,16 @@ import type { CategoryItem } from "../services/family";
 import type { SheetKind, SheetRow } from "../services/finance";
 import { useTheme } from "../theme/theme-provider";
 import { radius, spacing, touch, typography } from "../theme/tokens";
-import { formatCurrency, subtractMoney, sumMoney } from "../utils/currency";
-import { formatDay, isRealDate } from "../utils/date";
+import { formatCurrency, MONEY_MAX_TEXT, subtractMoney, sumMoney } from "../utils/currency";
+import { formatDay, isRealDate, localDate } from "../utils/date";
 import { BottomSheet } from "./bottom-sheet";
 import { CategoryPicker } from "./category-picker";
 import { DateField } from "./date-field";
-import { MoneyInput } from "./money-input";
+import { MoneyInput, useMoneyMask } from "./money-input";
+import { DESCRIPTION_MAX_LENGTH } from "../constants/limits";
 import { Segmented } from "./segmented";
 import { Stepper } from "./stepper";
-import { Button, Field } from "./ui";
+import { Button, DescriptionField } from "./ui";
 
 /** Everything the editor needs to save one line, whatever its kind. */
 export type Draft = {
@@ -29,6 +30,8 @@ export type Draft = {
   date: string;
   categoryId?: string;
   status: "PAID" | "PENDING";
+  /** "Vou pagar": the day the person plans to pay. */
+  dueDate?: string;
   accountId?: string;
   creditCardId?: string;
   installments: number;
@@ -49,6 +52,7 @@ export function draftFromRow(row: SheetRow): Draft {
     date: purchase?.purchaseDate ?? row.date,
     categoryId: row.categoryId ?? undefined,
     status: row.status === "PENDING" ? "PENDING" : "PAID",
+    dueDate: row.dueDate ?? undefined,
     accountId: row.accountId ?? undefined,
     creditCardId: row.creditCardId ?? undefined,
     installments: purchase?.installmentCount ?? 1,
@@ -208,8 +212,14 @@ export function RowCard({
         <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
           {formatDay(row.date)}
           {row.categoryName ? ` · ${row.categoryName}` : ""}
-          {row.status === "PENDING" ? ` · ${copy.paidNo}` : ""}
-          {row.ownerName && !row.editable ? ` · ${row.ownerName}` : ""}
+          {row.status === "PENDING"
+            ? ` · ${row.dueDate ? copy.payOn(formatDay(row.dueDate)) : copy.paidNo}`
+            : ""}
+          {row.createdByName
+            ? ` · ${copy.postedBy(row.createdByName)}`
+            : row.ownerName && !row.editable
+              ? ` · ${row.ownerName}`
+              : ""}
         </Text>
         <StateLabel state={state} />
       </View>
@@ -233,6 +243,7 @@ function Cell({
   placeholder,
   label,
   align,
+  maxLength,
 }: {
   value: string;
   onCommit: (value: string) => void;
@@ -241,6 +252,7 @@ function Cell({
   placeholder?: string;
   label: string;
   align?: "right";
+  maxLength?: number;
 }) {
   const { colors } = useTheme();
   const [text, setText] = useState(value);
@@ -256,6 +268,7 @@ function Cell({
       value={text}
       placeholder={placeholder}
       placeholderTextColor={colors.textMuted}
+      maxLength={maxLength}
       onChangeText={setText}
       onBlur={() => text !== value && onCommit(text)}
       onSubmitEditing={() => text !== value && onCommit(text)}
@@ -268,6 +281,54 @@ function Cell({
           textAlign: align,
         },
         width ? { width } : { flex: 1 },
+      ]}
+    />
+  );
+}
+
+/** Amount cell: the comma and cents appear while typing; saves on leave. */
+function MoneyCell({
+  value,
+  onCommit,
+  editable,
+  label,
+}: {
+  value: string;
+  onCommit: (value: string) => void;
+  editable: boolean;
+  label: string;
+}) {
+  const { colors } = useTheme();
+  const [typed, setTyped] = useState(value);
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    setTyped(value);
+  }
+  const mask = useMoneyMask(typed, setTyped);
+  const commit = () => typed !== value && onCommit(typed);
+  return (
+    <TextInput
+      accessibilityLabel={label}
+      editable={editable}
+      value={mask.text}
+      placeholder="0,00"
+      placeholderTextColor={colors.textMuted}
+      keyboardType="number-pad"
+      inputMode="numeric"
+      maxLength={MONEY_MAX_TEXT}
+      onChangeText={mask.onChangeText}
+      onBlur={commit}
+      onSubmitEditing={commit}
+      style={[
+        styles.cell,
+        {
+          color: colors.text,
+          borderColor: colors.border,
+          backgroundColor: editable ? colors.surface : colors.background,
+          textAlign: "right",
+          width: 112,
+        },
       ]}
     />
   );
@@ -316,6 +377,7 @@ export function RowTable({
         label={copy.columns.description}
         value={draft.description}
         placeholder={copy.newLineHint}
+        maxLength={DESCRIPTION_MAX_LENGTH}
         editable={!readOnly}
         onCommit={(text) => onChange({ description: text }, true)}
       />
@@ -330,17 +392,11 @@ export function RowTable({
           {row?.categoryName ?? entry.noCategory}
         </Text>
       </Pressable>
-      <Cell
+      <MoneyCell
         label={copy.columns.amount}
-        width={112}
-        align="right"
-        value={draft.amount ? draft.amount.replace(".", ",") : ""}
-        placeholder="0,00"
+        value={draft.amount}
         editable={!readOnly && !multi}
-        onCommit={(text) => {
-          const value = text.replace(/[^\d,.]/g, "");
-          onChange({ amount: value }, true);
-        }}
+        onCommit={(amount) => onChange({ amount }, true)}
       />
       <Pressable
         accessibilityRole="button"
@@ -437,11 +493,10 @@ export function EditSheet({
           value={local.amount}
           onChange={(amount) => setLocal({ ...local, amount })}
         />
-        <Field
+        <DescriptionField
           label={entry.description}
           value={local.description}
           editable={!disabled}
-          maxLength={card ? 150 : 160}
           onChangeText={(description) => setLocal({ ...local, description })}
         />
         {!saving ? (
@@ -476,6 +531,15 @@ export function EditSheet({
               { value: "PAID", label: common.paid },
               { value: "PENDING", label: common.pending },
             ]}
+          />
+        ) : null}
+        {!card && !saving && local.status === "PENDING" ? (
+          <DateField
+            mode="future"
+            label={entry.payOn}
+            hint={entry.payOnHint}
+            value={local.dueDate ?? localDate()}
+            onChange={(dueDate) => setLocal({ ...local, dueDate })}
           />
         ) : null}
         {error ? (

@@ -19,9 +19,17 @@ import { AiService } from '../ai/ai.service.js';
 import { CreditCardsService } from '../credit-cards/credit-cards.service.js';
 import { TransactionsService } from '../transactions/transactions.service.js';
 import { TransfersService } from '../transactions/transfers.service.js';
-import type { ConfirmStatementLineDto } from './statement-imports.dto.js';
+import type {
+  ConfirmStatementBatchItemDto,
+  ConfirmStatementLineDto,
+} from './statement-imports.dto.js';
 import { detectFormat, readStatement } from './statement-reader.js';
-import { findMatches, suggestKind, withOccurrences } from './suggestions.js';
+import {
+  findMatches,
+  suggestKind,
+  withOccurrences,
+  type Suggestion,
+} from './suggestions.js';
 
 const MAX_LINES = 1000;
 const SAVING_TYPES: string[] = [AccountType.SAVINGS, AccountType.INVESTMENT];
@@ -86,7 +94,7 @@ export class StatementImportsService {
           active: true,
           OR: [{ userId }, { userId: null, isDefault: true }],
         },
-        select: { id: true, type: true },
+        select: { id: true, type: true, name: true },
       }),
       this.prisma.categoryRule.findMany({
         where: { userId },
@@ -140,6 +148,33 @@ export class StatementImportsService {
       candidates,
     );
 
+    const suggestions: {
+      kind: Suggestion['kind'] | 'MATCH';
+      categoryId: string | null;
+    }[] = fresh.map(({ line }, index) =>
+      matches.get(index)
+        ? { kind: 'MATCH', categoryId: null }
+        : suggestKind(line, typedRules),
+    );
+    // Lines the user's own rules did not categorize are asked to the AI, in bulk.
+    const open = suggestions.flatMap((suggestion, index) =>
+      (suggestion.kind === 'EXPENSE' || suggestion.kind === 'INCOME') &&
+      !suggestion.categoryId
+        ? [index]
+        : [],
+    );
+    const guessed = await this.ai.categorizeLines(
+      open.map((index) => ({
+        description: fresh[index].line.description,
+        direction: fresh[index].line.direction,
+      })),
+      categories,
+    );
+    guessed.forEach((categoryId, position) => {
+      const suggestion = suggestions[open[position]];
+      if (suggestion) suggestion.categoryId = categoryId;
+    });
+
     const created = await this.prisma.$transaction(async (tx) => {
       const statement = await tx.statementImport.create({
         data: {
@@ -155,7 +190,7 @@ export class StatementImportsService {
       await tx.statementImportLine.createMany({
         data: fresh.map(({ line, fingerprint }, index) => {
           const matchId = matches.get(index);
-          const suggestion = suggestKind(line, typedRules);
+          const suggestion = suggestions[index];
           return {
             importId: statement.id,
             userId,
@@ -169,7 +204,7 @@ export class StatementImportsService {
                 : StatementDirection.IN,
             description: line.description,
             fingerprint,
-            suggestedKind: matchId ? 'MATCH' : suggestion.kind,
+            suggestedKind: suggestion.kind,
             suggestedCategoryId: suggestion.categoryId,
             matchTransactionId: matchId ?? null,
           };
@@ -253,138 +288,198 @@ export class StatementImportsService {
     lineId: string,
     dto: ConfirmStatementLineDto,
   ) {
-    let warning: string | undefined;
-    const line = await this.prisma.$transaction(async (tx) => {
-      const current = await this.claim(
-        tx,
-        userId,
-        importId,
-        lineId,
-        dto.action === 'MATCH'
-          ? StatementLineStatus.MATCHED
-          : StatementLineStatus.IMPORTED,
-      );
-      const amount = current.amount.toFixed(4);
-      const description = (
-        dto.description?.trim() || current.description
-      ).slice(0, 160);
-      let transactionId: string | null = null;
-      let transferGroupId: string | null = null;
-      switch (dto.action) {
-        case 'EXPENSE':
-        case 'INCOME': {
-          const expected =
-            dto.action === 'EXPENSE'
-              ? StatementDirection.OUT
-              : StatementDirection.IN;
-          if (current.direction !== expected)
-            throw new BadRequestException(
-              dto.action === 'EXPENSE'
-                ? 'Este lançamento é uma entrada, não um gasto.'
-                : 'Este lançamento é uma saída, não uma entrada.',
+    const result = await this.prisma.$transaction((tx) =>
+      this.confirmInTx(tx, userId, importId, lineId, dto),
+    );
+    await this.learnFrom(userId, [
+      { dto, description: result.line.description },
+    ]);
+    return result;
+  }
+
+  /** Approves many lines at once: all of them are saved, or none. */
+  async confirmBatch(
+    userId: string,
+    importId: string,
+    items: ConfirmStatementBatchItemDto[],
+  ) {
+    const ids = new Set(items.map((item) => item.lineId));
+    if (ids.size !== items.length)
+      throw new BadRequestException('A mesma linha foi enviada duas vezes.');
+    const results = await this.prisma.$transaction(
+      async (tx) => {
+        const done: Awaited<ReturnType<typeof this.confirmInTx>>[] = [];
+        for (const [index, { lineId, ...dto }] of items.entries()) {
+          try {
+            done.push(
+              await this.confirmInTx(tx, userId, importId, lineId, dto),
             );
-          const created = await this.transactions.createInTx(tx, userId, {
-            accountId: current.accountId,
-            categoryId: dto.categoryId,
-            type:
-              dto.action === 'EXPENSE'
-                ? TransactionType.EXPENSE
-                : TransactionType.INCOME,
-            amount,
-            description,
-            transactionDate: current.date,
-            status: dto.status ?? TransactionStatus.PAID,
-          });
-          transactionId = created.id;
-          break;
-        }
-        case 'SAVING':
-        case 'TRANSFER': {
-          if (!dto.destinationAccountId)
-            throw new BadRequestException('Escolha a outra conta.');
-          const outgoing = current.direction === StatementDirection.OUT;
-          if (dto.action === 'SAVING') {
-            if (!outgoing)
+          } catch (error) {
+            if (error instanceof BadRequestException)
               throw new BadRequestException(
-                'Guardar dinheiro só vale para saídas. Use "Transferência".',
+                `Linha ${index + 1}: ${error.message}`,
               );
-            const target = await tx.account.findFirst({
-              where: { id: dto.destinationAccountId, userId, active: true },
-              select: { type: true },
-            });
-            if (!target || !SAVING_TYPES.includes(target.type))
-              throw new BadRequestException(
-                'Escolha uma conta de poupança ou investimento.',
-              );
+            throw error;
           }
-          const transfer = await this.transfers.createInTx(tx, userId, {
-            sourceAccountId: outgoing
-              ? current.accountId
-              : dto.destinationAccountId,
-            destinationAccountId: outgoing
-              ? dto.destinationAccountId
-              : current.accountId,
-            amount,
-            description,
-            transactionDate: current.date,
-          });
-          transferGroupId = transfer.id;
-          break;
         }
-        case 'INVOICE_PAYMENT': {
-          if (current.direction !== StatementDirection.OUT)
-            throw new BadRequestException(
-              'Pagamento de fatura precisa ser uma saída.',
-            );
-          if (!dto.invoiceId)
-            throw new BadRequestException('Escolha a fatura.');
-          const paid = await this.cards.payInvoiceInTx(
-            tx,
-            userId,
-            dto.invoiceId,
-            current.accountId,
-            current.date,
+        return done;
+      },
+      { timeout: 30_000 },
+    );
+    await this.learnFrom(
+      userId,
+      results.map((result, index) => ({
+        dto: items[index],
+        description: result.line.description,
+      })),
+    );
+    return {
+      confirmed: results.length,
+      warnings: results.flatMap((result) =>
+        result.warning ? [result.warning] : [],
+      ),
+    };
+  }
+
+  private async learnFrom(
+    userId: string,
+    entries: { dto: ConfirmStatementLineDto; description: string }[],
+  ) {
+    for (const { dto, description } of entries)
+      if (dto.learnRule && dto.categoryId)
+        await this.ai
+          .learn(userId, dto.description?.trim() || description, dto.categoryId)
+          .catch(() => undefined);
+  }
+
+  private async confirmInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    importId: string,
+    lineId: string,
+    dto: ConfirmStatementLineDto,
+  ) {
+    let warning: string | undefined;
+    const current = await this.claim(
+      tx,
+      userId,
+      importId,
+      lineId,
+      dto.action === 'MATCH'
+        ? StatementLineStatus.MATCHED
+        : StatementLineStatus.IMPORTED,
+    );
+    const amount = current.amount.toFixed(4);
+    const description = (dto.description?.trim() || current.description).slice(
+      0,
+      160,
+    );
+    let transactionId: string | null = null;
+    let transferGroupId: string | null = null;
+    switch (dto.action) {
+      case 'EXPENSE':
+      case 'INCOME': {
+        const expected =
+          dto.action === 'EXPENSE'
+            ? StatementDirection.OUT
+            : StatementDirection.IN;
+        if (current.direction !== expected)
+          throw new BadRequestException(
+            dto.action === 'EXPENSE'
+              ? 'Este lançamento é uma entrada, não um gasto.'
+              : 'Este lançamento é uma saída, não uma entrada.',
           );
-          if (!paid.total.equals(current.amount))
-            warning =
-              'O valor da fatura é diferente do valor no extrato. Confira na planilha.';
-          const payment = await tx.transaction.findFirst({
-            where: { userId, creditCardInvoiceId: dto.invoiceId },
-            select: { id: true },
-            orderBy: { createdAt: 'desc' },
-          });
-          transactionId = payment?.id ?? null;
-          break;
-        }
-        case 'MATCH': {
-          const matchId = dto.matchTransactionId ?? current.matchTransactionId;
-          if (!matchId)
-            throw new BadRequestException('Escolha o lançamento já feito.');
-          const existing = await tx.transaction.findFirst({
-            where: { id: matchId, userId },
-            select: { id: true },
-          });
-          if (!existing)
-            throw new BadRequestException('Lançamento não encontrado.');
-          transactionId = existing.id;
-          break;
-        }
+        const created = await this.transactions.createInTx(tx, userId, {
+          accountId: current.accountId,
+          categoryId: dto.categoryId,
+          type:
+            dto.action === 'EXPENSE'
+              ? TransactionType.EXPENSE
+              : TransactionType.INCOME,
+          amount,
+          description,
+          transactionDate: current.date,
+          status: dto.status ?? TransactionStatus.PAID,
+        });
+        transactionId = created.id;
+        break;
       }
-      const updated = await tx.statementImportLine.update({
-        where: { id: lineId, userId },
-        data: { transactionId, transferGroupId },
-      });
-      await this.finishIfDone(tx, userId, importId);
-      return updated;
-    });
-    if (dto.learnRule && dto.categoryId)
-      await this.ai
-        .learn(
+      case 'SAVING':
+      case 'TRANSFER': {
+        if (!dto.destinationAccountId)
+          throw new BadRequestException('Escolha a outra conta.');
+        const outgoing = current.direction === StatementDirection.OUT;
+        if (dto.action === 'SAVING') {
+          if (!outgoing)
+            throw new BadRequestException(
+              'Guardar dinheiro só vale para saídas. Use "Transferência".',
+            );
+          const target = await tx.account.findFirst({
+            where: { id: dto.destinationAccountId, userId, active: true },
+            select: { type: true },
+          });
+          if (!target || !SAVING_TYPES.includes(target.type))
+            throw new BadRequestException(
+              'Escolha uma conta de poupança ou investimento.',
+            );
+        }
+        const transfer = await this.transfers.createInTx(tx, userId, {
+          sourceAccountId: outgoing
+            ? current.accountId
+            : dto.destinationAccountId,
+          destinationAccountId: outgoing
+            ? dto.destinationAccountId
+            : current.accountId,
+          amount,
+          description,
+          transactionDate: current.date,
+        });
+        transferGroupId = transfer.id;
+        break;
+      }
+      case 'INVOICE_PAYMENT': {
+        if (current.direction !== StatementDirection.OUT)
+          throw new BadRequestException(
+            'Pagamento de fatura precisa ser uma saída.',
+          );
+        if (!dto.invoiceId) throw new BadRequestException('Escolha a fatura.');
+        const paid = await this.cards.payInvoiceInTx(
+          tx,
           userId,
-          dto.description?.trim() || line.description,
-          dto.categoryId,
-        )
-        .catch(() => undefined);
+          dto.invoiceId,
+          current.accountId,
+          current.date,
+        );
+        if (!paid.total.equals(current.amount))
+          warning =
+            'O valor da fatura é diferente do valor no extrato. Confira na planilha.';
+        const payment = await tx.transaction.findFirst({
+          where: { userId, creditCardInvoiceId: dto.invoiceId },
+          select: { id: true },
+          orderBy: { createdAt: 'desc' },
+        });
+        transactionId = payment?.id ?? null;
+        break;
+      }
+      case 'MATCH': {
+        const matchId = dto.matchTransactionId ?? current.matchTransactionId;
+        if (!matchId)
+          throw new BadRequestException('Escolha o lançamento já feito.');
+        const existing = await tx.transaction.findFirst({
+          where: { id: matchId, userId },
+          select: { id: true },
+        });
+        if (!existing)
+          throw new BadRequestException('Lançamento não encontrado.');
+        transactionId = existing.id;
+        break;
+      }
+    }
+    const line = await tx.statementImportLine.update({
+      where: { id: lineId, userId },
+      data: { transactionId, transferGroupId },
+    });
+    await this.finishIfDone(tx, userId, importId);
     return { line, warning };
   }
 

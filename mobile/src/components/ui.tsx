@@ -1,8 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { PropsWithChildren } from "react";
 import {
-  Alert,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +11,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Href } from "expo-router";
+import { DESCRIPTION_MAX_LENGTH } from "../constants/limits";
+import { showDialog, type DialogTone } from "./dialog";
 import { copy } from "../i18n/family";
 import { useTheme } from "../theme/theme-provider";
 import { layout, radius, spacing, touch, typography } from "../theme/tokens";
@@ -72,18 +72,20 @@ export function Button({
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  variant?: "primary" | "soft" | "danger";
+  variant?: "primary" | "soft" | "danger" | "success";
 }) {
   const { colors } = useTheme();
   const background = {
     primary: colors.primary,
     soft: colors.primarySoft,
     danger: colors.dangerSoft,
+    success: colors.successSoft,
   }[variant];
   const color = {
     primary: colors.onPrimary,
     soft: colors.primary,
     danger: colors.danger,
+    success: colors.success,
   }[variant];
   return (
     <Pressable
@@ -125,6 +127,37 @@ export function Field({
           props.multiline && styles.multiline,
         ]}
       />
+    </View>
+  );
+}
+
+/** An entry's description: at most 50 characters, with a live counter. */
+export function DescriptionField({
+  label,
+  value,
+  onChangeText,
+  ...props
+}: Omit<TextInputProps, "maxLength" | "value" | "onChangeText"> & {
+  label?: string;
+  value: string;
+  onChangeText: (value: string) => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ gap: spacing.xxs }}>
+      <Field
+        label={label}
+        value={value}
+        maxLength={DESCRIPTION_MAX_LENGTH}
+        onChangeText={(text) => onChangeText(text.slice(0, DESCRIPTION_MAX_LENGTH))}
+        {...props}
+      />
+      <Text
+        accessibilityLabel={copy.common.charactersLeft(DESCRIPTION_MAX_LENGTH - value.length)}
+        style={{ color: colors.textMuted, fontSize: typography.caption, textAlign: "right" }}
+      >
+        {value.length}/{DESCRIPTION_MAX_LENGTH}
+      </Text>
     </View>
   );
 }
@@ -192,16 +225,29 @@ export function ErrorText({ error }: { error: Error | string | null }) {
   );
 }
 
-/** Alert.alert has no buttons on react-native-web, so web uses window.confirm. */
-export function confirmAction(message: string, action: () => void) {
-  if (Platform.OS === "web") {
-    if (window.confirm(message)) action();
-    return;
-  }
-  Alert.alert(message, undefined, [
-    { text: copy.common.cancel, style: "cancel" },
-    { text: copy.common.confirm, style: "destructive", onPress: action },
-  ]);
+/**
+ * Asks before doing something, in the app's own dialog (same look on web
+ * and phones). Without a title, the message itself is the question.
+ */
+export function confirmAction(
+  message: string,
+  action: () => void,
+  options: {
+    title?: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    tone?: DialogTone;
+  } = {},
+) {
+  showDialog({
+    title: options.title ?? message,
+    message: options.title ? message : undefined,
+    tone: options.tone ?? "danger",
+    actions: [
+      { label: options.confirmLabel ?? copy.common.confirm, onPress: action },
+      { label: options.cancelLabel ?? copy.common.cancel, kind: "soft" },
+    ],
+  });
 }
 
 const styles = StyleSheet.create({

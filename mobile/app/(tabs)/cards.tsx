@@ -22,8 +22,10 @@ import {
 import { invalidateFinance } from "../../src/services/finance";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
+import { common } from "../../src/i18n/common";
 import { spacing } from "../../src/theme/tokens";
-import { formatCurrency, parseCurrencyInput } from "../../src/utils/currency";
+import { formatCurrency } from "../../src/utils/currency";
+import { MoneyInput } from "../../src/components/money-input";
 
 const t = copy.cards;
 
@@ -76,6 +78,7 @@ function Details({ id, own }: { id: string; own: boolean }) {
                   confirmAction(
                     t.payConfirm(formatCurrency(invoice.total), account?.name ?? ""),
                     () => pay.mutate(accountId),
+                    { title: common.dialogs.payInvoice, confirmLabel: common.dialogs.pay, tone: "primary" },
                   );
                 }}
               />
@@ -111,7 +114,7 @@ function NewCard() {
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [last4, setLast4] = useState("");
-  const [limit, setLimit] = useState("0.00");
+  const [limit, setLimit] = useState("");
   const [closing, setClosing] = useState("");
   const [due, setDue] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -130,7 +133,7 @@ function NewCard() {
     onSuccess: () => {
       setName("");
       setLast4("");
-      setLimit("0.00");
+      setLimit("");
       setClosing("");
       setDue("");
       return client.invalidateQueries({ queryKey: ["credit-cards"] });
@@ -159,12 +162,7 @@ function NewCard() {
         keyboardType="number-pad"
         maxLength={4}
       />
-      <Field
-        label={t.limit}
-        value={limit.replace(".", ",")}
-        keyboardType="numeric"
-        onChangeText={(value) => setLimit(parseCurrencyInput(value))}
-      />
+      <MoneyInput size="normal" label={t.limit} value={limit} onChange={setLimit} />
       <Field
         label={t.closingDay}
         value={closing}

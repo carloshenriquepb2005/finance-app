@@ -12,12 +12,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ErrorState, LoadingState } from "../../src/components/screen-state";
+import { MoneyInput } from "../../src/components/money-input";
 import { confirmAction } from "../../src/components/ui";
 import { SurfaceCard } from "../../src/components/surface-card";
 import { demoBudgets, demoGoals } from "../../src/constants/demo";
 import { api } from "../../src/services/api";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
+import { common } from "../../src/i18n/common";
 import { radius, spacing } from "../../src/theme/tokens";
 import type { Budget, FinancialGoal } from "../../src/types/api";
 import { formatCurrency, parseMoneyInput } from "../../src/utils/currency";
@@ -186,8 +188,9 @@ export default function PlanningScreen() {
                         hitSlop={10}
                         onPress={() =>
                           confirmAction(
-                            "Excluir este limite de gastos? Seus lançamentos não serão apagados.",
+                            common.dialogs.deleteBudgetBody,
                             () => removeBudget.mutate(budget.id),
+                            { title: common.dialogs.deleteBudget, confirmLabel: common.dialogs.delete },
                           )
                         }
                       >
@@ -369,18 +372,7 @@ export default function PlanningScreen() {
                   ))}
               </ScrollView>
             ) : null}
-            <TextInput
-              accessibilityLabel="Valor"
-              value={amount}
-              onChangeText={setAmount}
-              keyboardType="decimal-pad"
-              placeholder="0,00"
-              placeholderTextColor={colors.textMuted}
-              style={[
-                styles.input,
-                { color: colors.text, borderColor: colors.border },
-              ]}
-            />
+            <MoneyInput size="normal" label="Valor" value={amount} onChange={setAmount} />
             {mutation.error ? (
               <Text style={{ color: colors.danger }}>
                 {mutation.error.message}

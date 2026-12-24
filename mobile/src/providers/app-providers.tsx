@@ -5,6 +5,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider } from "./auth-provider";
 import { ThemeProvider } from "../theme/theme-provider";
 import { ToastProvider } from "../components/toast";
+import { DialogHost } from "../components/dialog";
 
 export function AppProviders({ children }: PropsWithChildren) {
   const [queryClient] = useState(
@@ -19,7 +20,10 @@ export function AppProviders({ children }: PropsWithChildren) {
         <ThemeProvider>
           <QueryClientProvider client={queryClient}>
             <AuthProvider>
-              <ToastProvider>{children}</ToastProvider>
+              <ToastProvider>
+                {children}
+                <DialogHost />
+              </ToastProvider>
             </AuthProvider>
           </QueryClientProvider>
         </ThemeProvider>

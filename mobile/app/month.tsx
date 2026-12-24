@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LineEditor, type Line } from "../src/components/line-editor";
+import { MonthGrid } from "../src/components/month-grid";
 import { MoneyInput } from "../src/components/money-input";
 import { PaymentPicker } from "../src/components/payment-picker";
 import { StepHeader } from "../src/components/step-header";
@@ -13,14 +14,16 @@ import { useToast } from "../src/components/toast";
 import { Button, ErrorText } from "../src/components/ui";
 import { common } from "../src/i18n/common";
 import { month as t } from "../src/i18n/month";
-import { useAccounts, useCards, useCategories } from "../src/services/family";
+import { useAccounts, useCards, useCategories, usePostable } from "../src/services/family";
 import {
   invalidateFinance,
   isSavingsAccount,
   saveBatch,
+  useCreateSavings,
   useSheet,
   type BatchItem,
 } from "../src/services/finance";
+import { entry } from "../src/i18n/entry";
 import { useTheme } from "../src/theme/theme-provider";
 import { layout, radius, spacing, touch, typography } from "../src/theme/tokens";
 import { formatCurrency, parseMoneyInput, subtractMoney, sumMoney } from "../src/utils/currency";
@@ -64,6 +67,13 @@ const emptyDraft = (): Draft => ({
   savingAmount: "",
 });
 const filled = (line: Line) => Number(line.amount) > 0;
+/** What a line still needs before the wizard may move on. */
+const lineProblem = (line: Line) =>
+  line.description.trim().length < 2
+    ? t.problems.name
+    : !filled(line)
+      ? t.problems.amount
+      : undefined;
 const hasContent = (draft: Draft) =>
   draft.incomes.some(filled) ||
   draft.expenses.some(filled) ||
@@ -92,7 +102,13 @@ export default function MonthWizard() {
   const [resume, setResume] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Steps where the person tried to continue with something missing. */
+  const [tried, setTried] = useState<Record<string, boolean>>({});
   const loaded = useRef(false);
+  const createSavings = useCreateSavings((account) => {
+    setDraft((d) => ({ ...d, savingTo: account.id }));
+    toast(entry.savingsCreated);
+  });
 
   const spend = useMemo(
     () => (accounts.data ?? []).filter((item) => !isSavingsAccount(item)),
@@ -101,6 +117,12 @@ export default function MonthWizard() {
   const savings = useMemo(
     () => (accounts.data ?? []).filter(isSavingsAccount),
     [accounts.data],
+  );
+  /** Where the month's entries go: own accounts plus those shared in the family. */
+  const postable = usePostable();
+  const postableSpend = useMemo(
+    () => postable.accounts.filter((item) => !isSavingsAccount(item)),
+    [postable.accounts],
   );
   const cardList = useMemo(() => cards.data ?? [], [cards.data]);
   const expenseCategories = (categories.data ?? []).filter((item) => item.type === "EXPENSE");
@@ -240,22 +262,55 @@ export default function MonthWizard() {
   const back = () => (step === 0 ? goBackOr("/(tabs)") : setStep(step - 1));
   const lastStep = step >= steps.length - 1;
 
+  /** Why the current step cannot move on yet, or null when it can. */
+  const blocker = (() => {
+    if (current === "incomes" || current === "expenses") {
+      if (!draft.accountId) return t.problems.account;
+      if (!draft[current].length) return t.problems.empty;
+      return draft[current].some(lineProblem) ? t.problems.lines : null;
+    }
+    if (current.startsWith("card:")) {
+      const state = cardState(current.slice(5));
+      if (state.onlyTotal) return Number(state.total) > 0 ? null : t.problems.total;
+      if (!state.lines.length) return t.problems.empty;
+      return state.lines.some(lineProblem) ? t.problems.lines : null;
+    }
+    if (current === "saving") {
+      if (!(Number(draft.savingAmount) > 0)) return t.problems.savingEmpty;
+      return draft.savingFrom && draft.savingTo ? null : t.problems.savingAccounts;
+    }
+    return null;
+  })();
+  const showProblems = Boolean(tried[current]);
+  const next = () => {
+    if (blocker) {
+      setTried((all) => ({ ...all, [current]: true }));
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      return;
+    }
+    setStep(step + 1);
+  };
+  /** "Pular": incomplete lines of this step are dropped, complete ones stay. */
+  const skip = () => {
+    if (current === "incomes" || current === "expenses")
+      patch({ [current]: draft[current].filter((line) => !lineProblem(line)) });
+    else if (current.startsWith("card:")) {
+      const id = current.slice(5);
+      const state = cardState(id);
+      patchCard(id, state.onlyTotal ? { total: "" } : { lines: state.lines.filter((line) => !lineProblem(line)) });
+    } else if (current === "saving") patch({ savingAmount: "" });
+    setStep(step + 1);
+  };
+
   const stepBody = () => {
     if (current === "month")
       return (
         <View style={{ gap: spacing.lg }}>
           <StepHeader stepLabel={stepLabel} current={step + 1} total={steps.length} title={t.chooseMonth} hint={t.chooseMonthHint} />
-          <View style={styles.monthRow}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Mês anterior" onPress={() => patch({ month: shiftMonth(draft.month, -1), prefilledFor: undefined })} style={[styles.arrow, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-              <Text style={{ color: colors.text, fontSize: typography.headline }}>‹</Text>
-            </Pressable>
-            <Text accessibilityLiveRegion="polite" style={{ color: colors.text, fontWeight: "800", fontSize: typography.title, flex: 1, textAlign: "center" }}>
-              {monthLabel(draft.month)}
-            </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Próximo mês" onPress={() => patch({ month: shiftMonth(draft.month, 1), prefilledFor: undefined })} style={[styles.arrow, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-              <Text style={{ color: colors.text, fontSize: typography.headline }}>›</Text>
-            </Pressable>
-          </View>
+          <MonthGrid value={draft.month} onChange={(month) => patch({ month, prefilledFor: undefined })} />
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.text, fontWeight: "800", fontSize: typography.title, textAlign: "center" }}>
+            {monthLabel(draft.month)}
+          </Text>
         </View>
       );
     if (current === "incomes" || current === "expenses") {
@@ -264,8 +319,8 @@ export default function MonthWizard() {
       const text = income ? t.incomes : t.expenses;
       return (
         <View style={{ gap: spacing.lg }}>
-          <StepHeader stepLabel={stepLabel} current={step + 1} total={steps.length} title={text.title} hint={text.hint} />
-          <PaymentPicker label={text.account} accounts={spend} cards={[]} allowCards={false} value={draft.accountId ? { kind: "account", id: draft.accountId } : null} onChange={(choice) => patch({ accountId: choice.id })} />
+          <StepHeader stepLabel={stepLabel} current={step + 1} total={steps.length} title={text.title} hint={text.hint} tone={income ? "success" : "danger"} />
+          <PaymentPicker label={text.account} accounts={postableSpend} cards={[]} allowCards={false} value={draft.accountId ? { kind: "account", id: draft.accountId } : null} onChange={(choice) => patch({ accountId: choice.id })} />
           {draft[field].map((line, index) => (
             <LineEditor
               key={line.key}
@@ -274,11 +329,13 @@ export default function MonthWizard() {
               placeholder={text.namePlaceholder}
               categories={income ? incomeCategories : expenseCategories}
               hint={draft.prefilledFor && line.description && income ? t.incomes.same : undefined}
+              tone={income ? "success" : "danger"}
+              problem={showProblems ? lineProblem(line) : undefined}
               onChange={(change) => updateLines(field, line.key, change)}
               onRemove={() => updateLines(field, line.key, null)}
             />
           ))}
-          <Button variant="soft" label={text.add} onPress={() => patch({ [field]: [...draft[field], blankLine(draft.month)] })} />
+          <Button variant={income ? "success" : "danger"} label={`+ ${text.add}`} onPress={() => patch({ [field]: [...draft[field], blankLine(draft.month)] })} />
         </View>
       );
     }
@@ -288,7 +345,7 @@ export default function MonthWizard() {
       const state = cardState(id);
       return (
         <View style={{ gap: spacing.lg }}>
-          <StepHeader stepLabel={stepLabel} current={step + 1} total={steps.length} title={t.card.title(card?.name ?? "")} hint={t.card.hint} />
+          <StepHeader stepLabel={stepLabel} current={step + 1} total={steps.length} title={t.card.title(card?.name ?? "")} hint={t.card.hint} tone="danger" />
           {state.onlyTotal ? (
             <MoneyInput label={t.card.totalLabel} value={state.total} onChange={(total) => patchCard(id, { total })} />
           ) : (
@@ -301,6 +358,8 @@ export default function MonthWizard() {
                   placeholder={t.card.namePlaceholder}
                   categories={expenseCategories}
                   withInstallments
+                  tone="danger"
+                  problem={showProblems ? lineProblem(line) : undefined}
                   onChange={(change) => patchCard(id, { lines: state.lines.map((item) => (item.key === line.key ? { ...item, ...change } : item)) })}
                   onRemove={() => patchCard(id, { lines: state.lines.filter((item) => item.key !== line.key) })}
                 />
@@ -327,8 +386,14 @@ export default function MonthWizard() {
               <PaymentPicker label={t.saving.to} accounts={savings} cards={[]} allowCards={false} value={draft.savingTo ? { kind: "account", id: draft.savingTo } : null} onChange={(choice) => patch({ savingTo: choice.id })} />
             </>
           ) : (
-            <Button variant="soft" label="Criar minha poupança" onPress={() => router.push({ pathname: "/settings/[section]", params: { section: "account" } })} />
+            <Button
+              variant="success"
+              label={createSavings.isPending ? entry.creatingSavings : entry.createSavings}
+              disabled={createSavings.isPending}
+              onPress={() => createSavings.mutate()}
+            />
           )}
+          <ErrorText error={createSavings.error} />
           <Button variant="soft" label={t.saving.none} onPress={() => { patch({ savingAmount: "" }); setStep(step + 1); }} />
         </View>
       );
@@ -380,14 +445,19 @@ export default function MonthWizard() {
       </ScrollView>
       <View style={[styles.footer, { borderTopColor: colors.border, backgroundColor: colors.background }]}>
         <View style={styles.footerInner}>
+          {showProblems && blocker ? (
+            <Text accessibilityRole="alert" style={{ color: colors.danger, fontWeight: "700", fontSize: typography.label }}>
+              {blocker}
+            </Text>
+          ) : null}
           {lastStep ? (
             <Button label={saving ? common.saving : t.review.saveAll} disabled={saving || !built.items.length} onPress={() => void saveAll()} />
           ) : (
-            <Button label={common.next} onPress={() => setStep(step + 1)} />
+            <Button label={common.next} onPress={next} />
           )}
           <View style={styles.row}>
             <View style={{ flex: 1 }}><Button variant="soft" label={common.back} onPress={back} /></View>
-            {!lastStep && current !== "month" ? <View style={{ flex: 1 }}><Button variant="soft" label={common.skip} onPress={() => setStep(step + 1)} /></View> : null}
+            {!lastStep && current !== "month" ? <View style={{ flex: 1 }}><Button variant="soft" label={common.skip} onPress={skip} /></View> : null}
           </View>
         </View>
       </View>

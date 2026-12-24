@@ -25,6 +25,8 @@ export type SheetRow = {
   amount: string;
   date: string;
   status: string;
+  /** "Vou pagar": the day the person plans to pay. */
+  dueDate: string | null;
   accountId: string | null;
   accountName: string | null;
   creditCardId: string | null;
@@ -32,7 +34,9 @@ export type SheetRow = {
   categoryName: string | null;
   ownerId: string;
   ownerName: string | null;
-  /** Only the owner edits; family readers get a read-only row. */
+  /** Family member who posted it on a shared account or card. */
+  createdByName: string | null;
+  /** The owner, or the family member who posted it, may edit. */
   editable: boolean;
   /** Card rows: editing goes through the whole purchase. */
   purchase: null | {
@@ -100,6 +104,7 @@ export class MonthlySheetService {
           account: { select: { name: true, type: true } },
           category: { select: { name: true } },
           user: { select: { name: true } },
+          createdBy: { select: { name: true } },
           installment: true,
           creditCardInvoice: { select: { status: true } },
         },
@@ -120,6 +125,7 @@ export class MonthlySheetService {
       amount: money(item.amount),
       date: day(item.transactionDate),
       status: item.status,
+      dueDate: item.dueDate && !item.creditCardId ? day(item.dueDate) : null,
       accountId: item.accountId,
       accountName: item.account?.name ?? null,
       creditCardId: item.creditCardId,
@@ -127,7 +133,8 @@ export class MonthlySheetService {
       categoryName: item.category?.name ?? null,
       ownerId: item.userId,
       ownerName: item.user.name ?? null,
-      editable: item.userId === userId,
+      createdByName: item.createdBy?.name ?? null,
+      editable: item.userId === userId || item.createdById === userId,
       purchase: item.installment
         ? {
             id: item.installment.id,
@@ -196,7 +203,8 @@ export class MonthlySheetService {
         name: item.name,
         type: item.type,
         ownerId: item.userId,
-        editable: item.userId === userId,
+        // Own, or shared with the caller: both can receive new entries.
+        editable: item.userId === userId || access.accountIds.includes(item.id),
       })),
       cards: cards.map((card) => {
         const invoice = invoices.find((item) => item.creditCardId === card.id);
@@ -206,7 +214,7 @@ export class MonthlySheetService {
           closingDay: card.closingDay,
           dueDay: card.dueDay,
           ownerId: card.userId,
-          editable: card.userId === userId,
+          editable: card.userId === userId || access.cardIds.includes(card.id),
           invoice: invoice
             ? {
                 id: invoice.id,

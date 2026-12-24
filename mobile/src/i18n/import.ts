@@ -59,4 +59,20 @@ export const importer = {
   discard: "Parar e descartar o que falta",
   discardConfirm: "Descartar os lançamentos que ainda não foram conferidos?",
   warningInvoice: "O valor da fatura é diferente do valor no extrato.",
+  reviewTitle: (count: number) =>
+    count === 1 ? "1 lançamento para conferir" : `${count} lançamentos para conferir`,
+  reviewHint:
+    "A IA já sugeriu o que é cada um. Marque os que estão certos e aprove; toque em um para ajustar.",
+  needsReview: "toque para ajustar",
+  adjust: "Ajustar lançamento",
+  selectAll: "Marcar todos",
+  selectNone: "Desmarcar todos",
+  selectedCount: (count: number) =>
+    count === 1 ? "1 marcado" : `${count} marcados`,
+  approve: (count: number) =>
+    count ? `Aprovar ${count} ${count === 1 ? "lançamento" : "lançamentos"}` : "Marque o que quer aprovar",
+  approved: (count: number) =>
+    count === 1 ? "1 lançamento aprovado ✓" : `${count} lançamentos aprovados ✓`,
+  skipped: "Lançamento ignorado",
+  handled: (count: number) => `Já conferidos (${count})`,
 } as const;

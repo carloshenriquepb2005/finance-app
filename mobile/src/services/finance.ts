@@ -1,9 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   keepPreviousData,
+  useMutation,
   useQuery,
+  useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { entry } from "../i18n/entry";
 import { api } from "./api";
 import { demoMode } from "./supabase";
 import type { Scope } from "./family";
@@ -27,6 +30,31 @@ export const SAVING_ACCOUNT_TYPES = ["SAVINGS", "INVESTMENT"];
 export const isSavingsAccount = (account: { type?: string }) =>
   Boolean(account.type && SAVING_ACCOUNT_TYPES.includes(account.type));
 
+/**
+ * Creates a savings account on the spot and refreshes every account list, so
+ * the caller can select it right away (`onCreated` gets the new account).
+ */
+export function useCreateSavings(onCreated: (account: { id: string; name: string; type: string }) => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api<{ id: string; name: string; type: string }>("/accounts", {
+        method: "POST",
+        body: JSON.stringify({
+          name: entry.savingsName,
+          type: "SAVINGS",
+          initialBalance: "0.00",
+          color: "#16A36A",
+          icon: "cash",
+        }),
+      }),
+    onSuccess: async (account) => {
+      await client.invalidateQueries({ queryKey: ["accounts"] });
+      onCreated(account);
+    },
+  });
+}
+
 export type SheetKind = "INCOME" | "EXPENSE" | "CARD_PURCHASE" | "SAVING";
 export type SheetRow = {
   id: string;
@@ -35,6 +63,8 @@ export type SheetRow = {
   amount: string;
   date: string;
   status: string;
+  /** "Vou pagar": the day the person plans to pay. */
+  dueDate?: string | null;
   accountId: string | null;
   accountName: string | null;
   creditCardId: string | null;
@@ -42,6 +72,8 @@ export type SheetRow = {
   categoryName: string | null;
   ownerId: string;
   ownerName: string | null;
+  /** Family member who posted it on a shared account or card. */
+  createdByName?: string | null;
   editable: boolean;
   purchase: null | {
     id: string;

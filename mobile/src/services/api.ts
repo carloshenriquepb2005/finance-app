@@ -27,7 +27,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function apiFile(path: string): Promise<Blob> {
+/** Downloads a generated file (PDF, CSV) as bytes. */
+export async function apiFile(path: string): Promise<Uint8Array> {
   const { data } = await supabase.auth.getSession();
   const response = await fetch(`${apiUrl}/v1${path}`, {
     headers: data.session
@@ -40,7 +41,7 @@ export async function apiFile(path: string): Promise<Blob> {
     } | null;
     throw new Error(body?.message ?? "Não foi possível exportar os dados.");
   }
-  return response.blob();
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 /** Multipart upload: the browser or runtime sets the boundary header itself. */

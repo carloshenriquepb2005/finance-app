@@ -101,6 +101,13 @@ describe('format detection and decoding', () => {
       BadRequestException,
     );
   });
+  it('reads delimited text sent under a cache name without ".csv" as CSV', () => {
+    const csv = 'Data;Descrição;Valor\n01/12/2026;Mercado;-50,00\n';
+    expect(detectFormat('7f3a9c', Buffer.from(csv))).toBe('CSV');
+    expect(() =>
+      detectFormat('7f3a9c', Buffer.from([0, 1, 2, 3, 59, 10, 59, 10])),
+    ).toThrow(BadRequestException);
+  });
   it('falls back to Windows-1252', () => {
     expect(decodeText(Buffer.from([0x53, 0xe3, 0x6f]))).toBe('São');
   });
@@ -229,6 +236,26 @@ describe('confirming statement lines', () => {
     await expect(
       service.confirm('u', 'i', 'l', { action: 'EXPENSE' }),
     ).rejects.toBeInstanceOf(ConflictException);
+    expect(transactions.createInTx).not.toHaveBeenCalled();
+  });
+  it('approves many lines in one database transaction and names the line that fails', async () => {
+    const { service, transactions } = build(1);
+    await expect(
+      service.confirmBatch('u', 'i', [
+        { lineId: 'l', action: 'EXPENSE', categoryId: 'cat' },
+        { lineId: 'm', action: 'INCOME' },
+      ]),
+    ).rejects.toThrow('Linha 2:');
+    expect(transactions.createInTx).toHaveBeenCalledTimes(1);
+  });
+  it('refuses the same line twice in one batch', async () => {
+    const { service, transactions } = build(1);
+    await expect(
+      service.confirmBatch('u', 'i', [
+        { lineId: 'l', action: 'EXPENSE' },
+        { lineId: 'l', action: 'EXPENSE' },
+      ]),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(transactions.createInTx).not.toHaveBeenCalled();
   });
   it('refuses an income action on an outgoing line', async () => {

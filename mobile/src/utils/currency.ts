@@ -46,6 +46,27 @@ export function parseMoneyInput(input: string): string {
   return `${integer}.${(fraction + "00").slice(0, 2)}`;
 }
 
+/** numeric(19,4) holds 15 integer digits; with the 2 cents that is 17. */
+export const MONEY_MAX_DIGITS = 17;
+/** Longest formatted amount: 17 digits, 4 thousands dots and the comma. */
+export const MONEY_MAX_TEXT = MONEY_MAX_DIGITS + 5;
+
+/**
+ * Cash-register typing: digits fill in from the cents, so "1", "12", "123"
+ * show "0,01", "0,12", "1,23". Keeps at most MONEY_MAX_DIGITS digits and works
+ * on text only. `value` is a decimal string ("1.23") or "" when empty.
+ */
+export function maskMoneyDigits(input: string): { display: string; value: string } {
+  const digits = input
+    .replace(/\D/g, "")
+    .replace(/^0+/, "")
+    .slice(0, MONEY_MAX_DIGITS);
+  if (!digits) return { display: "", value: "" };
+  const padded = digits.padStart(3, "0");
+  const value = `${padded.slice(0, -2)}.${padded.slice(-2)}`;
+  return { display: toMoneyInput(value), value };
+}
+
 /** Decimal string from the API -> what the input shows ("1500.5" -> "1.500,50"). */
 export function toMoneyInput(value: string | number | null | undefined) {
   if (value === null || value === undefined || value === "") return "";

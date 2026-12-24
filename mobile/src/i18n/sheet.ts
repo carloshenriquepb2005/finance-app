@@ -46,4 +46,15 @@ export const sheet = {
   paidYes: "Pago",
   paidNo: "A pagar",
   needSavings: "Crie uma conta de poupança para registrar o que guarda.",
+  overviewHint: "Toque em um cartão para ver os lançamentos dele.",
+  fullView: "Ver planilha completa",
+  backToCards: "Voltar aos resumos",
+  entries: (count: number) =>
+    count === 0 ? "Nenhum lançamento" : count === 1 ? "1 lançamento" : `${count} lançamentos`,
+  familyEmpty:
+    "Sua família ainda não tem lançamentos neste mês. Para lançar para a família, use um cartão ou conta compartilhada.",
+  familyHint: "Mostrando só o que foi lançado em contas e cartões compartilhados.",
+  postedBy: (name: string) => `lançado por ${name}`,
+  payOn: (date: string) => `pagar em ${date}`,
+  sharedAccount: "Compartilhada",
 } as const;

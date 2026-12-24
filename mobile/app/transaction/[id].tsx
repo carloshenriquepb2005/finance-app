@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -15,12 +14,14 @@ import { ErrorState, LoadingState } from "../../src/components/screen-state";
 import { api } from "../../src/services/api";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
+import { common } from "../../src/i18n/common";
 import { radius, spacing } from "../../src/theme/tokens";
 import type { Profile, Transaction } from "../../src/types/api";
-import { formatCurrency, parseCurrencyInput } from "../../src/utils/currency";
+import { formatCurrency } from "../../src/utils/currency";
 import { goBackOr } from "../../src/utils/navigation";
 import { useToast } from "../../src/components/toast";
-import { confirmAction } from "../../src/components/ui";
+import { MoneyInput } from "../../src/components/money-input";
+import { confirmAction, DescriptionField } from "../../src/components/ui";
 import { formatDate } from "../../src/services/family";
 
 export default function TransactionDetailScreen() {
@@ -134,23 +135,11 @@ export default function TransactionDetailScreen() {
           </Text>
           {editing ? (
             <>
-              <TextInput
+              <DescriptionField
                 value={description}
                 onChangeText={setDescription}
-                style={[
-                  styles.input,
-                  { color: colors.text, borderColor: colors.border },
-                ]}
               />
-              <TextInput
-                value={amount.replace(".", ",")}
-                onChangeText={(value) => setAmount(parseCurrencyInput(value))}
-                keyboardType="number-pad"
-                style={[
-                  styles.input,
-                  { color: colors.text, borderColor: colors.border },
-                ]}
-              />
+              <MoneyInput size="normal" value={amount} onChange={setAmount} />
               <View style={styles.actions}>
                 <Pressable
                   onPress={() => setEditing(false)}
@@ -221,8 +210,9 @@ export default function TransactionDetailScreen() {
               disabled={remove.isPending}
               onPress={() =>
                 confirmAction(
-                  "Excluir lançamento? O saldo da conta será recalculado.",
+                  common.dialogs.deleteEntryBalance,
                   () => remove.mutate(),
+                  { title: common.dialogs.deleteEntry, confirmLabel: common.dialogs.delete },
                 )
               }
               style={[styles.wideButton, { borderColor: colors.danger }]}

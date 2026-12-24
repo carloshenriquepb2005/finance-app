@@ -1,5 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -7,6 +11,7 @@ import {
   IsString,
   IsUUID,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
 import { TransactionStatus } from '../../generated/prisma/enums.js';
 
@@ -70,4 +75,23 @@ export class ConfirmStatementLineDto {
   @IsOptional()
   @IsBoolean()
   learnRule?: boolean;
+}
+
+export class ConfirmStatementBatchItemDto extends ConfirmStatementLineDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  lineId!: string;
+}
+
+export class ConfirmStatementBatchDto {
+  @ApiProperty({
+    type: [ConfirmStatementBatchItemDto],
+    description: 'Up to 200 lines. All are saved, or none.',
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => ConfirmStatementBatchItemDto)
+  items!: ConfirmStatementBatchItemDto[];
 }

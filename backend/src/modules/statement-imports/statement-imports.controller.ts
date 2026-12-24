@@ -25,6 +25,7 @@ import { CurrentUser } from '../../common/auth/current-user.decorator.js';
 import { SupabaseAuthGuard } from '../../common/auth/supabase-auth.guard.js';
 import type { AuthenticatedUser } from '../../common/auth/authenticated-user.js';
 import {
+  ConfirmStatementBatchDto,
   ConfirmStatementLineDto,
   UploadStatementDto,
 } from './statement-imports.dto.js';
@@ -91,6 +92,19 @@ export class StatementImportsController {
     @Body() dto: ConfirmStatementLineDto,
   ) {
     return this.service.confirm(user.id, id, lineId, dto);
+  }
+
+  @Post(':id/confirm-batch')
+  @ApiOperation({
+    summary:
+      'Approve many reviewed statement lines at once, in one database transaction',
+  })
+  confirmBatch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConfirmStatementBatchDto,
+  ) {
+    return this.service.confirmBatch(user.id, id, dto.items);
   }
 
   @Post(':id/lines/:lineId/skip') skip(

@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Pressable,
   RefreshControl,
@@ -18,6 +18,8 @@ import { demoDashboard, demoProfile } from "../../src/constants/demo";
 import { ptBR } from "../../src/i18n/pt-BR";
 import { api } from "../../src/services/api";
 import { Chips } from "../../src/components/ui";
+import { useToast } from "../../src/components/toast";
+import { sheet as sheetCopy } from "../../src/i18n/sheet";
 import { copy } from "../../src/i18n/family";
 import { useFamily, type Scope } from "../../src/services/family";
 import { useSheet } from "../../src/services/finance";
@@ -114,6 +116,23 @@ export default function HomeScreen() {
       demoMode ? Promise.resolve(demoProfile) : api<Profile>("/profile"),
   });
   const sheet = useSheet(localMonth(), scope);
+  const toast = useToast();
+  const sheetData = sheet.data;
+  const familyEmpty =
+    scope === "family" &&
+    Boolean(sheetData) &&
+    !sheetData?.incomes.length &&
+    !sheetData?.accountRows.length &&
+    !sheetData?.cardRows.length &&
+    !sheetData?.savings.length;
+  const warned = useRef(false);
+  useEffect(() => {
+    if (scope !== "family") warned.current = false;
+    else if (familyEmpty && !warned.current) {
+      warned.current = true;
+      toast(sheetCopy.familyEmpty);
+    }
+  }, [familyEmpty, scope, toast]);
   const toggleHidden = () => {
     const next = !hidden;
     setHidden(next);

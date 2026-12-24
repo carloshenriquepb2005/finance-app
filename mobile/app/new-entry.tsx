@@ -20,17 +20,19 @@ import { PaymentPicker } from "../src/components/payment-picker";
 import { Segmented } from "../src/components/segmented";
 import { Stepper } from "../src/components/stepper";
 import { useToast } from "../src/components/toast";
-import { Button, ErrorText, Field } from "../src/components/ui";
+import { Button, DescriptionField, ErrorText } from "../src/components/ui";
 import { common } from "../src/i18n/common";
 import { entry } from "../src/i18n/entry";
 import { api } from "../src/services/api";
-import { useAccounts, useCards, useCategories } from "../src/services/family";
+import { useAccounts, useCategories, usePostable } from "../src/services/family";
+import { cancelPaymentReminder, schedulePaymentReminder } from "../src/services/reminders";
 import {
   invalidateFinance,
   isSavingsAccount,
   loadLastPayment,
   rememberCategory,
   rememberPayment,
+  useCreateSavings,
   type PaymentChoice,
 } from "../src/services/finance";
 import { demoMode } from "../src/services/supabase";
@@ -61,14 +63,22 @@ export default function AddScreen() {
   const [payment, setPayment] = useState<PaymentChoice | null>(null);
   const [installments, setInstallments] = useState(1);
   const [savingTo, setSavingTo] = useState<string>();
+  /** "Vou pagar": the day the person plans to pay (and gets reminded). */
+  const [payOn, setPayOn] = useState(localDate());
   const accounts = useAccounts("mine");
-  const cards = useCards("mine");
+  const postable = usePostable();
   const categories = useCategories();
+  const createSavings = useCreateSavings((account) => {
+    setSavingTo(account.id);
+    toast(entry.savingsCreated);
+  });
 
-  const accountList = useMemo(() => accounts.data ?? [], [accounts.data]);
-  const cardList = useMemo(() => cards.data ?? [], [cards.data]);
-  const savingsAccounts = accountList.filter(isSavingsAccount);
-  const spendAccounts = accountList.filter((item) => !isSavingsAccount(item));
+  const ownAccounts = useMemo(() => accounts.data ?? [], [accounts.data]);
+  // Own accounts and cards plus the ones the family shared with this person.
+  const accountList = postable.accounts;
+  const cardList = postable.cards;
+  const savingsAccounts = ownAccounts.filter(isSavingsAccount);
+  const spendAccounts = ownAccounts.filter((item) => !isSavingsAccount(item));
   const available = kind === "SAVING" ? spendAccounts : accountList;
   const typed = (categories.data ?? []).filter(
     (item) => item.type === (kind === "INCOME" ? "INCOME" : "EXPENSE"),
@@ -94,7 +104,8 @@ export default function AddScreen() {
   }, [savingTo, savingsAccounts]);
 
   const useCard = kind === "EXPENSE" && payment?.kind === "card";
-  const validDate = isRealDate(date);
+  const pending = kind !== "SAVING" && !useCard && paid === "PENDING";
+  const validDate = isRealDate(date) && (!pending || isRealDate(payOn));
   const numeric = Number(amount) > 0;
   const valid =
     numeric &&
@@ -148,9 +159,20 @@ export default function AddScreen() {
           description: description.trim(),
           transactionDate: date,
           status: paid,
+          dueDate: paid === "PENDING" ? payOn : undefined,
         }),
       });
-      return () => api(`/transactions/${result.id}`, { method: "DELETE" });
+      if (paid === "PENDING")
+        void schedulePaymentReminder({
+          id: result.id,
+          description: description.trim(),
+          amount,
+          payOn,
+        });
+      return () =>
+        api(`/transactions/${result.id}`, { method: "DELETE" }).then(() =>
+          cancelPaymentReminder(result.id),
+        );
     },
   });
 
@@ -177,7 +199,7 @@ export default function AddScreen() {
       },
     });
 
-  const noAccount = !accounts.isLoading && !accountList.length;
+  const noAccount = !postable.isLoading && !accountList.length;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <KeyboardAvoidingView
@@ -246,11 +268,10 @@ export default function AddScreen() {
             onChange={setAmount}
             autoFocus
           />
-          <Field
+          <DescriptionField
             label={kind === "SAVING" ? entry.descriptionPlaceholder.SAVING : entry.description}
             value={description}
             onChangeText={setDescription}
-            maxLength={kind === "EXPENSE" ? 150 : 160}
             placeholder={entry.descriptionPlaceholder[kind]}
           />
           {kind === "SAVING" ? (
@@ -278,15 +299,12 @@ export default function AddScreen() {
                     {entry.noSavings}
                   </Text>
                   <Button
-                    variant="soft"
-                    label={entry.createSavings}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/settings/[section]",
-                        params: { section: "account" },
-                      })
-                    }
+                    variant="success"
+                    label={createSavings.isPending ? entry.creatingSavings : entry.createSavings}
+                    disabled={createSavings.isPending}
+                    onPress={() => createSavings.mutate()}
                   />
+                  <ErrorText error={createSavings.error} />
                 </View>
               )}
             </>
@@ -336,6 +354,15 @@ export default function AddScreen() {
                 { value: "PAID", label: common.paid },
                 { value: "PENDING", label: common.pending },
               ]}
+            />
+          ) : null}
+          {pending ? (
+            <DateField
+              mode="future"
+              label={entry.payOn}
+              hint={entry.payOnHint}
+              value={payOn}
+              onChange={setPayOn}
             />
           ) : null}
           <ErrorText error={save.error} />

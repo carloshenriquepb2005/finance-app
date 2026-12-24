@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { demoCards, demoFamily, demoOptions } from "../constants/demo-family";
+import { useAuth } from "../providers/auth-provider";
 import { api } from "./api";
 import { demoMode } from "./supabase";
 
@@ -23,6 +24,8 @@ export type AccountItem = {
   name: string;
   type?: string;
   user?: Owner;
+  /** Set when a family member shared it with you: their name. */
+  sharedBy?: string;
 };
 export type CategoryItem = {
   id: string;
@@ -44,6 +47,8 @@ export type CardItem = {
   closingDay: number;
   dueDay: number;
   user?: Owner;
+  /** Set when a family member shared it with you: their name. */
+  sharedBy?: string;
 };
 export type CardDetail = CardItem & {
   invoices: Invoice[];
@@ -84,6 +89,45 @@ export function useCards(scope: Scope = "mine") {
         ? Promise.resolve<CardItem[]>(demoCards)
         : api<CardItem[]>(`/credit-cards?scope=${scope}`),
   });
+}
+
+/**
+ * Where the person can post: their own accounts and cards plus the ones a
+ * family member shared with them (marked with `sharedBy`). Posting on a
+ * shared one is what makes an entry show up in the family view.
+ */
+export function usePostable() {
+  const { session } = useAuth();
+  const me = session?.user.id;
+  const family = useFamily();
+  const hasFamily = Boolean(family.data?.family);
+  const accounts = useAccounts("mine");
+  const cards = useCards("mine");
+  const familyAccounts = useQuery({
+    queryKey: ["accounts", "family"],
+    enabled: hasFamily && !demoMode,
+    queryFn: () => api<AccountItem[]>("/accounts?scope=family"),
+  });
+  const familyCards = useQuery({
+    queryKey: ["credit-cards", "family"],
+    enabled: hasFamily && !demoMode,
+    queryFn: () => api<CardItem[]>("/credit-cards?scope=family"),
+  });
+  const merge = <T extends { id: string; user?: Owner }>(
+    own: T[] | undefined,
+    shared: T[] | undefined,
+  ): T[] => {
+    const ids = new Set((own ?? []).map((item) => item.id));
+    const extra = (shared ?? [])
+      .filter((item) => !ids.has(item.id) && item.user && item.user.id !== me)
+      .map((item) => ({ ...item, sharedBy: item.user?.name }));
+    return [...(own ?? []), ...extra];
+  };
+  return {
+    accounts: merge(accounts.data, familyAccounts.data),
+    cards: merge(cards.data, familyCards.data),
+    isLoading: accounts.isLoading || cards.isLoading,
+  };
 }
 
 export function useCategories() {

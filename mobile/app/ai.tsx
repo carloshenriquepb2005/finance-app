@@ -13,10 +13,12 @@ import {
   Card,
   Chips,
   confirmAction,
+  DescriptionField,
   ErrorText,
   Field,
   Screen,
 } from "../src/components/ui";
+import { clipDescription } from "../src/constants/limits";
 import { demoDrafts } from "../src/constants/demo-family";
 import { copy } from "../src/i18n/family";
 import { api } from "../src/services/api";
@@ -28,6 +30,7 @@ import {
 } from "../src/services/finance";
 import { demoMode } from "../src/services/supabase";
 import { useTheme } from "../src/theme/theme-provider";
+import { common } from "../src/i18n/common";
 import { parseMoneyInput } from "../src/utils/currency";
 import { isRealDate, localDate } from "../src/utils/date";
 import { goBackOr } from "../src/utils/navigation";
@@ -121,10 +124,9 @@ function DraftCard({
           })
         }
       />
-      <Field
+      <DescriptionField
         label={t.description}
         value={draft.description}
-        maxLength={140}
         onChangeText={(description) => onChange({ description })}
       />
       <MoneyInput
@@ -202,6 +204,7 @@ export default function AiEntryScreen() {
       setDrafts(
         items.map((item, index) => ({
           ...item,
+          description: clipDescription(item.description),
           // The AI may answer "80.5" or "80,50": always show two places.
           amount: parseMoneyInput(item.amount),
           key: `${batch}-${index}`,
@@ -264,7 +267,11 @@ export default function AiEntryScreen() {
 
   const finish = () =>
     drafts.length
-      ? confirmAction(t.leaveConfirm, () => goBackOr("/(tabs)"))
+      ? confirmAction(t.leaveConfirm, () => goBackOr("/(tabs)"), {
+          title: common.dialogs.leaveUnsaved,
+          confirmLabel: common.dialogs.leave,
+          tone: "warning",
+        })
       : goBackOr("/(tabs)");
 
   return (
@@ -319,7 +326,7 @@ export default function AiEntryScreen() {
           <Button
             label={t.manual}
             variant="soft"
-            onPress={() => router.replace("/add")}
+            onPress={() => router.replace("/new-entry")}
           />
         </>
       )}

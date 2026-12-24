@@ -36,7 +36,7 @@ function Navigation() {
         <Stack.Protected guard={Boolean(session) || demoMode}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen
-            name="add"
+            name="new-entry"
             options={{ presentation: "modal", animation: "slide_from_bottom" }}
           />
           <Stack.Screen

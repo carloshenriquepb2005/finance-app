@@ -45,7 +45,13 @@ e em `CORS_ORIGINS` no Render.
 ## 5. APK para Android
 
 1. Em `mobile/.env`: `ANDROID_PACKAGE_NAME=br.com.finora.familia` e
-   `EXPO_PUBLIC_WEB_URL` com a URL do site (é o que monta o link de convite no celular).
+   `EXPO_PUBLIC_WEB_URL` com a URL do site (é o que monta o link de convite no celular
+   e faz o Android abrir o app ao tocar no link `https://<site>/join?code=...`).
+   Para o link abrir direto no app, copie a impressão SHA-256 do certificado
+   (`npx eas-cli credentials` > Android > Keystore) para
+   `ANDROID_SHA256_CERT_FINGERPRINTS` e publique o site de novo: o build gera
+   `/.well-known/assetlinks.json`. Sem isso o link abre no navegador, que oferece
+   "Abrir no app Finora".
 2. Cadastre as mesmas variáveis `EXPO_PUBLIC_*` no ambiente *preview* do EAS.
 3. Gere o APK:
 

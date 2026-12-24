@@ -9,7 +9,7 @@ import { CategoryPicker } from "./category-picker";
 import { DateField } from "./date-field";
 import { MoneyInput } from "./money-input";
 import { Stepper } from "./stepper";
-import { Field } from "./ui";
+import { DescriptionField } from "./ui";
 import { entry } from "../i18n/entry";
 
 export type Line = {
@@ -31,6 +31,8 @@ export function LineEditor({
   onChange,
   onRemove,
   hint,
+  tone,
+  problem,
 }: {
   line: Line;
   index: number;
@@ -40,20 +42,35 @@ export function LineEditor({
   onChange: (patch: Partial<Line>) => void;
   onRemove: () => void;
   hint?: string;
+  /** Green for money in, red for money out. */
+  tone?: "success" | "danger";
+  /** Shown under the line when it is missing something. */
+  problem?: string;
 }) {
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
+  const accent = tone ? colors[tone] : undefined;
   return (
     <View
       style={[
         styles.box,
-        { backgroundColor: colors.surface, borderColor: colors.border },
+        { backgroundColor: colors.surface, borderColor: problem ? colors.danger : colors.border },
+        accent ? { borderLeftWidth: 5, borderLeftColor: accent } : null,
       ]}
     >
       <View style={styles.top}>
-        <Text style={{ color: colors.textMuted, fontWeight: "700", fontSize: typography.label }}>
-          {copy.lineLabel(index + 1)}
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+          {tone ? (
+            <Ionicons
+              name={tone === "success" ? "add-circle" : "remove-circle"}
+              size={20}
+              color={accent}
+            />
+          ) : null}
+          <Text style={{ color: accent ?? colors.textMuted, fontWeight: "700", fontSize: typography.label }}>
+            {copy.lineLabel(index + 1)}
+          </Text>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${copy.removeLine} (${index + 1})`}
@@ -69,11 +86,10 @@ export function LineEditor({
           {hint}
         </Text>
       ) : null}
-      <Field
+      <DescriptionField
         label={placeholder}
         value={line.description}
         onChangeText={(description) => onChange({ description })}
-        maxLength={150}
         placeholder={placeholder}
       />
       <MoneyInput
@@ -82,6 +98,11 @@ export function LineEditor({
         value={line.amount}
         onChange={(amount) => onChange({ amount })}
       />
+      {problem ? (
+        <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: typography.label, fontWeight: "700" }}>
+          {problem}
+        </Text>
+      ) : null}
       {withInstallments ? (
         <View style={{ gap: spacing.xs }}>
           <Text style={{ color: colors.text, fontWeight: "700", fontSize: typography.label }}>

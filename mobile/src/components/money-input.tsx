@@ -3,7 +3,30 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 import { common } from "../i18n/common";
 import { useTheme } from "../theme/theme-provider";
 import { radius, spacing, touch, typography } from "../theme/tokens";
-import { parseMoneyInput, toMoneyInput } from "../utils/currency";
+import { maskMoneyDigits, MONEY_MAX_TEXT, toMoneyInput } from "../utils/currency";
+
+/**
+ * Keeps a money field's text and value in step: the comma and the two cents
+ * appear while typing, and nothing past 17 digits is accepted.
+ */
+export function useMoneyMask(value: string, onChange: (value: string) => void) {
+  const [text, setText] = useState(toMoneyInput(value));
+  // Only react to outside changes; typing keeps its own text.
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    if (maskMoneyDigits(text).value !== value) setText(toMoneyInput(value));
+  }
+  return {
+    text,
+    onChangeText: (next: string) => {
+      const masked = maskMoneyDigits(next);
+      setText(masked.display);
+      setSeen(masked.value);
+      onChange(masked.value);
+    },
+  };
+}
 
 /**
  * A visible, always editable money field. `value` is a decimal string
@@ -16,6 +39,7 @@ export function MoneyInput({
   placeholder = "0,00",
   autoFocus,
   size = "large",
+  editable = true,
   onCommit,
 }: {
   value: string;
@@ -24,17 +48,12 @@ export function MoneyInput({
   placeholder?: string;
   autoFocus?: boolean;
   size?: "large" | "normal";
+  editable?: boolean;
   /** Called when the field loses focus, with the final value. */
   onCommit?: (value: string) => void;
 }) {
   const { colors } = useTheme();
-  const [text, setText] = useState(toMoneyInput(value));
-  // Only react to outside changes; typing keeps its own text.
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    setSeen(value);
-    if (parseMoneyInput(text) !== value) setText(toMoneyInput(value));
-  }
+  const mask = useMoneyMask(value, onChange);
   const large = size === "large";
   return (
     <View style={{ gap: spacing.xxs }}>
@@ -45,7 +64,7 @@ export function MoneyInput({
         style={[
           styles.box,
           {
-            backgroundColor: colors.surface,
+            backgroundColor: editable ? colors.surface : colors.background,
             borderColor: colors.border,
             minHeight: large ? 64 : touch.min,
           },
@@ -62,19 +81,14 @@ export function MoneyInput({
         </Text>
         <TextInput
           accessibilityLabel={label ?? common.value}
-          value={text}
-          onChangeText={(next) => {
-            const cleaned = next.replace(/[^\d.,]/g, "");
-            setText(cleaned);
-            onChange(parseMoneyInput(cleaned));
-          }}
-          onBlur={() => {
-            setText(toMoneyInput(value));
-            onCommit?.(value);
-          }}
+          value={mask.text}
+          editable={editable}
+          onChangeText={mask.onChangeText}
+          onBlur={() => onCommit?.(value)}
           onSubmitEditing={() => onCommit?.(value)}
-          keyboardType="decimal-pad"
-          inputMode="decimal"
+          keyboardType="number-pad"
+          inputMode="numeric"
+          maxLength={MONEY_MAX_TEXT}
           autoFocus={autoFocus}
           placeholder={placeholder}
           placeholderTextColor={colors.textMuted}

@@ -1,4 +1,6 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Platform, Share, Text, View } from "react-native";
@@ -23,7 +25,9 @@ import {
 } from "../../src/services/family";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
-import { spacing } from "../../src/theme/tokens";
+import { common } from "../../src/i18n/common";
+import { radius, spacing, typography } from "../../src/theme/tokens";
+import { useToast } from "../../src/components/toast";
 
 const t = copy.family;
 
@@ -140,11 +144,17 @@ function Members({ family }: { family: Family }) {
                   variant="danger"
                   disabled={action.isPending}
                   onPress={() =>
-                    confirmAction(t.removeConfirm, () =>
-                      action.mutate({
-                        path: `/members/${member.id}`,
-                        method: "DELETE",
-                      }),
+                    confirmAction(
+                      common.dialogs.removeMemberBody,
+                      () =>
+                        action.mutate({
+                          path: `/members/${member.id}`,
+                          method: "DELETE",
+                        }),
+                      {
+                        title: common.dialogs.removeMember,
+                        confirmLabel: common.dialogs.remove,
+                      },
                     )
                   }
                 />
@@ -159,8 +169,13 @@ function Members({ family }: { family: Family }) {
         variant="danger"
         disabled={action.isPending || demoMode}
         onPress={() =>
-          confirmAction(t.leaveConfirm, () =>
-            action.mutate({ path: "/leave", method: "POST" }),
+          confirmAction(
+            t.leaveConfirm,
+            () => action.mutate({ path: "/leave", method: "POST" }),
+            {
+              title: common.dialogs.leaveFamily,
+              confirmLabel: common.dialogs.leave,
+            },
           )
         }
       />
@@ -168,9 +183,10 @@ function Members({ family }: { family: Family }) {
   );
 }
 
-function Invites() {
+function Invites({ familyName }: { familyName: string }) {
   const client = useQueryClient();
   const { colors } = useTheme();
+  const toast = useToast();
   const invites = useQuery({
     queryKey: ["family-invites"],
     enabled: !demoMode,
@@ -181,7 +197,9 @@ function Invites() {
     client.invalidateQueries({ queryKey: ["family-invites"] });
   const create = useMutation({
     mutationFn: () =>
-      api<{ token: string }>("/families/me/invites", { method: "POST" }),
+      api<{ token: string; expiresAt: string }>("/families/me/invites", {
+        method: "POST",
+      }),
     onSuccess: refresh,
   });
   const revoke = useMutation({
@@ -194,6 +212,20 @@ function Invites() {
   });
   const token = create.data?.token;
   const link = token ? inviteLink(token) : null;
+  const until = create.data ? formatDate(create.data.expiresAt) : "";
+  const message = token ? t.inviteMessage(familyName, link ?? token, until) : "";
+  const share = async () => {
+    if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.share) {
+      await navigator.share({ text: message }).catch(() => undefined);
+      return;
+    }
+    if (Platform.OS === "web") {
+      await Clipboard.setStringAsync(message);
+      toast(t.copied);
+      return;
+    }
+    await Share.share({ message });
+  };
   return (
     <Card>
       <Button
@@ -201,31 +233,72 @@ function Invites() {
         disabled={create.isPending || demoMode}
         onPress={() => create.mutate()}
       />
-      <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+      <Text style={{ color: colors.textMuted, fontSize: typography.caption }}>
         {t.inviteHint}
       </Text>
       {token ? (
-        <>
-          {link ? (
-            <Text selectable style={{ color: colors.text }}>
-              {t.inviteLink}: {link}
-            </Text>
-          ) : null}
-          <Text selectable style={{ color: colors.text }}>
-            {t.inviteCode}: {token}
+        <View
+          style={{
+            gap: spacing.sm,
+            padding: spacing.md,
+            borderRadius: radius.xl,
+            backgroundColor: colors.primarySoft,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+            <View
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: colors.primary,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="people" size={22} color={colors.onPrimary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>
+                {t.inviteReady}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: typography.caption }}>
+                {t.inviteValidUntil(until)}
+              </Text>
+            </View>
+          </View>
+          <Text style={{ color: colors.text, fontSize: typography.label }}>
+            {link ? t.inviteReadyHint : t.noWebUrl}
           </Text>
-          {Platform.OS !== "web" ? (
-            <Button
-              label={t.share}
-              variant="soft"
-              onPress={() =>
-                void Share.share({
-                  message: `${t.inviteMessage} ${link ?? token}`,
-                })
-              }
-            />
-          ) : null}
-        </>
+          <Text
+            selectable
+            numberOfLines={2}
+            style={{
+              color: colors.primary,
+              fontWeight: "700",
+              fontSize: typography.label,
+              backgroundColor: colors.surface,
+              borderRadius: radius.md,
+              padding: spacing.sm,
+            }}
+          >
+            {link ?? token}
+          </Text>
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                label={t.copyLink}
+                variant="soft"
+                onPress={() =>
+                  void Clipboard.setStringAsync(link ?? token).then(() => toast(t.copied))
+                }
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button label={t.share} onPress={() => void share()} />
+            </View>
+          </View>
+        </View>
       ) : null}
       {invites.data?.length ? (
         <Text style={{ color: colors.text, fontWeight: "800" }}>
@@ -346,7 +419,7 @@ export default function FamilyScreen() {
       {family ? (
         <>
           <Members family={family} />
-          {family.role === "ADMIN" ? <Invites /> : null}
+          {family.role === "ADMIN" ? <Invites familyName={family.name} /> : null}
           <Sharing family={family} />
         </>
       ) : (

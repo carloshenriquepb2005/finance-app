@@ -14,6 +14,7 @@ import {
 import {
   cardAccessWhere,
   readAccess,
+  resourceOwner,
   type ViewScope,
 } from '../../common/access/access.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -99,21 +100,36 @@ export class CreditCardsService {
     cardId: string,
     dto: CreateInstallmentPurchaseDto,
   ) {
-    const card = await tx.creditCard.findFirst({
-      where: { id: cardId, userId, active: true },
-    });
-    if (!card) throw new NotFoundException('Cartão não encontrado.');
-    await this.assertExpenseCategory(tx, userId, dto.categoryId);
+    // Own card, or one shared with the caller: the purchase goes on the
+    // owner's invoice and records who bought it.
+    const ownerId = await resourceOwner(tx, userId, { creditCardId: cardId });
+    const card = ownerId
+      ? await tx.creditCard.findFirst({
+          where: { id: cardId, userId: ownerId, active: true },
+        })
+      : null;
+    if (!ownerId || !card)
+      throw new NotFoundException('Cartão não encontrado.');
+    const createdById = ownerId === userId ? null : userId;
+    await this.assertExpenseCategory(tx, [userId], dto.categoryId);
     const installment = await tx.creditCardInstallment.create({
       data: {
         creditCardId: cardId,
+        createdById,
         description: dto.description,
         totalAmount: new Prisma.Decimal(dto.totalAmount),
         installmentCount: dto.installmentCount,
         purchaseDate: dto.purchaseDate,
       },
     });
-    await this.createInstallmentRows(tx, userId, card, installment.id, dto);
+    await this.createInstallmentRows(
+      tx,
+      ownerId,
+      createdById,
+      card,
+      installment.id,
+      dto,
+    );
     await tx.auditEvent.create({
       data: {
         userId,
@@ -131,11 +147,8 @@ export class CreditCardsService {
     dto: UpdateInstallmentPurchaseDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const { installment, card, first } = await this.loadEditablePurchase(
-        tx,
-        userId,
-        installmentId,
-      );
+      const { installment, card, first, ownerId } =
+        await this.loadEditablePurchase(tx, userId, installmentId);
       const merged: CreateInstallmentPurchaseDto = {
         categoryId: dto.categoryId ?? first?.categoryId ?? '',
         description: dto.description ?? installment.description,
@@ -146,10 +159,14 @@ export class CreditCardsService {
       };
       if (!merged.categoryId)
         throw new BadRequestException('Escolha uma categoria de despesa.');
-      await this.assertExpenseCategory(tx, userId, merged.categoryId);
-      await this.revertInstallmentRows(tx, userId, installmentId);
+      await this.assertExpenseCategory(
+        tx,
+        [userId, ...(installment.createdById ? [installment.createdById] : [])],
+        merged.categoryId,
+      );
+      await this.revertInstallmentRows(tx, ownerId, installmentId);
       await tx.creditCardInstallment.updateMany({
-        where: { id: installmentId, creditCard: { userId } },
+        where: { id: installmentId, creditCard: { userId: ownerId } },
         data: {
           description: merged.description,
           totalAmount: new Prisma.Decimal(merged.totalAmount),
@@ -157,7 +174,14 @@ export class CreditCardsService {
           purchaseDate: merged.purchaseDate,
         },
       });
-      await this.createInstallmentRows(tx, userId, card, installmentId, merged);
+      await this.createInstallmentRows(
+        tx,
+        ownerId,
+        installment.createdById,
+        card,
+        installmentId,
+        merged,
+      );
       await tx.auditEvent.create({
         data: {
           userId,
@@ -167,17 +191,21 @@ export class CreditCardsService {
         },
       });
       return tx.creditCardInstallment.findFirstOrThrow({
-        where: { id: installmentId, creditCard: { userId } },
+        where: { id: installmentId, creditCard: { userId: ownerId } },
       });
     });
   }
 
   async removePurchase(userId: string, installmentId: string) {
     return this.prisma.$transaction(async (tx) => {
-      await this.loadEditablePurchase(tx, userId, installmentId);
-      await this.revertInstallmentRows(tx, userId, installmentId);
+      const { ownerId } = await this.loadEditablePurchase(
+        tx,
+        userId,
+        installmentId,
+      );
+      await this.revertInstallmentRows(tx, ownerId, installmentId);
       const deleted = await tx.creditCardInstallment.deleteMany({
-        where: { id: installmentId, creditCard: { userId } },
+        where: { id: installmentId, creditCard: { userId: ownerId } },
       });
       if (deleted.count !== 1)
         throw new ConflictException('Esta compra já foi excluída.');
@@ -309,9 +337,10 @@ export class CreditCardsService {
     });
   }
 
+  /** A default category or one of `userIds` (the caller, and the buyer). */
   private async assertExpenseCategory(
     tx: Prisma.TransactionClient,
-    userId: string,
+    userIds: string[],
     categoryId: string,
   ) {
     const category = await tx.category.findFirst({
@@ -319,7 +348,7 @@ export class CreditCardsService {
         id: categoryId,
         type: 'EXPENSE',
         active: true,
-        OR: [{ userId }, { userId: null, isDefault: true }],
+        OR: [{ userId: { in: userIds } }, { userId: null, isDefault: true }],
       },
       select: { id: true },
     });
@@ -327,19 +356,34 @@ export class CreditCardsService {
       throw new BadRequestException('Categoria de despesa inválida.');
   }
 
-  /** Loads a purchase the user owns and refuses it once any invoice is paid. */
+  /**
+   * Loads a purchase the caller may change (the card owner, or the family
+   * member who bought it on a card still shared with them) and refuses it
+   * once any invoice is paid.
+   */
   private async loadEditablePurchase(
     tx: Prisma.TransactionClient,
     userId: string,
     installmentId: string,
   ) {
     const installment = await tx.creditCardInstallment.findFirst({
-      where: { id: installmentId, creditCard: { userId } },
+      where: {
+        id: installmentId,
+        OR: [{ creditCard: { userId } }, { createdById: userId }],
+      },
       include: { creditCard: true },
     });
     if (!installment) throw new NotFoundException('Compra não encontrada.');
+    const ownerId = installment.creditCard.userId;
+    if (
+      ownerId !== userId &&
+      (await resourceOwner(tx, userId, {
+        creditCardId: installment.creditCardId,
+      })) !== ownerId
+    )
+      throw new NotFoundException('Compra não encontrada.');
     const rows = await tx.transaction.findMany({
-      where: { installmentId, userId },
+      where: { installmentId, userId: ownerId },
       include: { creditCardInvoice: { select: { status: true } } },
       orderBy: { transactionDate: 'asc' },
     });
@@ -347,7 +391,12 @@ export class CreditCardsService {
       throw new ConflictException(
         'Esta compra tem parcelas em fatura já paga e não pode ser alterada.',
       );
-    return { installment, card: installment.creditCard, first: rows[0] };
+    return {
+      installment,
+      card: installment.creditCard,
+      first: rows[0],
+      ownerId,
+    };
   }
 
   /** Takes every installment of a purchase out of its invoices. */
@@ -378,6 +427,7 @@ export class CreditCardsService {
   private async createInstallmentRows(
     tx: Prisma.TransactionClient,
     userId: string,
+    createdById: string | null,
     card: { id: string; closingDay: number; dueDay: number },
     installmentId: string,
     dto: CreateInstallmentPurchaseDto,
@@ -442,6 +492,7 @@ export class CreditCardsService {
       await tx.transaction.create({
         data: {
           userId,
+          createdById,
           accountId: null,
           categoryId: dto.categoryId,
           type: TransactionType.EXPENSE,

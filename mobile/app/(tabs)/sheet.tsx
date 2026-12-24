@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -55,7 +55,12 @@ type Section = {
   /** Blank line to type a new entry in; null when the person cannot add here. */
   blank: Draft | null;
   addTo?: "saving";
+  icon: keyof typeof Ionicons.glyphMap;
+  tone: "success" | "danger" | "primary";
 };
+
+/** overview = summary cards; "all" = the whole sheet; otherwise one section key. */
+type View_ = "overview" | "all" | string;
 
 const isValid = (draft: Draft) =>
   Number(draft.amount) > 0 && draft.description.trim().length >= 2;
@@ -82,6 +87,7 @@ async function persist(draft: Draft) {
     description: draft.description.trim(),
     transactionDate: draft.date,
     status: draft.status,
+    dueDate: draft.status === "PENDING" ? (draft.dueDate ?? draft.date) : undefined,
   });
   if (draft.id) {
     const { type: _type, ...patch } = JSON.parse(body) as Record<string, unknown>;
@@ -108,6 +114,8 @@ export default function SheetScreen() {
   const [editing, setEditing] = useState<{ draft: Draft; sectionKey?: string } | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const [view, setView] = useState<View_>("overview");
+  const warnedFamily = useRef<string | null>(null);
 
   const expenseCategory = (categories.data ?? []).find((item) => item.type === "EXPENSE")?.id;
   const sheetKey = useMemo(() => ["sheet", month, scope], [month, scope]);
@@ -171,7 +179,7 @@ export default function SheetScreen() {
 
   const removeRow = (row: SheetRow) => {
     const draft = draftFromRow(row);
-    confirmAction(t.deleteConfirm, () => {
+    confirmAction(row.kind === "SAVING" ? common.dialogs.deleteEntryBalance : common.dialogs.deleteEntryUndo, () => {
       void (async () => {
         try {
           if (row.kind === "SAVING")
@@ -197,7 +205,7 @@ export default function SheetScreen() {
           toast(error instanceof Error ? error.message : common.genericError);
         }
       })();
-    });
+    }, { title: common.dialogs.deleteEntry, confirmLabel: common.dialogs.delete });
   };
 
   const sections = useMemo<Section[]>(() => {
@@ -220,6 +228,8 @@ export default function SheetScreen() {
         title: t.sections.incomes,
         rows: data.incomes,
         total: sumMoney(data.incomes.map((row) => row.amount)),
+        icon: "arrow-down-circle-outline" as const,
+        tone: "success" as const,
         blank: firstOwn
           ? blank({ key: "new-incomes", kind: "INCOME", accountId: firstOwn.id })
           : null,
@@ -229,6 +239,9 @@ export default function SheetScreen() {
         return {
           key: `account-${account.id}`,
           title: t.sections.account(account.name),
+          subtitle: account.editable ? undefined : t.sharedAccount,
+          icon: "wallet-outline" as const,
+          tone: "danger" as const,
           rows,
           total: sumMoney(rows.map((row) => row.amount)),
           blank: account.editable
@@ -241,6 +254,8 @@ export default function SheetScreen() {
         return {
           key: `card-${card.id}`,
           title: t.sections.card(card.name),
+          icon: "card-outline" as const,
+          tone: "danger" as const,
           subtitle: card.invoice
             ? card.invoice.status === "PAID"
               ? t.invoicePaid
@@ -266,6 +281,8 @@ export default function SheetScreen() {
         total: sumMoney(data.savings.map((row) => row.amount)),
         blank: null,
         addTo: "saving" as const,
+        icon: "cash-outline" as const,
+        tone: "primary" as const,
       },
     ];
     return list;
@@ -298,6 +315,13 @@ export default function SheetScreen() {
 
   const hasFamily = Boolean(family.data?.family);
   const allEmpty = sections.every((section) => !section.rows.length);
+
+  useEffect(() => {
+    const key = `${month}:${scope}`;
+    if (scope !== "family" || !data || !allEmpty || warnedFamily.current === key) return;
+    warnedFamily.current = key;
+    toast(t.familyEmpty);
+  }, [allEmpty, data, month, scope, toast]);
   const rowsForTotals = {
     incomes: data?.incomes ?? [],
     accountRows: data?.accountRows ?? [],
@@ -309,6 +333,105 @@ export default function SheetScreen() {
       ? [...data.incomes, ...data.accountRows, ...data.cardRows, ...data.savings].find(
           (row) => row.id === editing.draft.id,
         )
+      : undefined;
+
+  const renderSection = (section: Section) => {
+    const blank = blankFor(section);
+    return (
+      <View key={section.key}>
+        <SectionHeader
+          title={section.title}
+          subtitle={section.subtitle}
+          total={section.total}
+        />
+        {desktop && (section.rows.length || blank) ? (
+          <View style={[styles.columns, { borderBottomColor: colors.border }]}>
+            {[
+              [t.columns.date, 72],
+              [t.columns.description, 0],
+              [t.columns.category, 150],
+              [t.columns.amount, 112],
+              [t.columns.status, 84],
+            ].map(([label, w]) => (
+              <Text
+                key={String(label)}
+                style={[
+                  { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800" },
+                  w ? { width: Number(w) } : { flex: 1 },
+                ]}
+              >
+                {label}
+              </Text>
+            ))}
+            <View style={{ width: 110 + touch.min - 8 }} />
+          </View>
+        ) : null}
+        {section.rows.map((row) => {
+          const draft = draftFromRow(row);
+          return desktop ? (
+            <RowTable
+              key={row.id}
+              row={row}
+              draft={draft}
+              state={states[row.id]}
+              month={month}
+              onChange={(patch, commit) => commit && changeRow(row, patch)}
+              onOpen={() => setEditing({ draft })}
+              onDelete={() => removeRow(row)}
+            />
+          ) : (
+            <RowCard
+              key={row.id}
+              row={row}
+              state={states[row.id]}
+              onPress={() => setEditing({ draft })}
+            />
+          );
+        })}
+        {desktop && blank ? (
+          <RowTable
+            row={null}
+            draft={blank}
+            state={states[blank.key]}
+            month={month}
+            onChange={(patch, commit) => {
+              const next = { ...patch };
+              if (next.amount !== undefined) next.amount = parseMoneyInput(next.amount);
+              changeBlank(section, next, commit);
+            }}
+            onOpen={() => setEditing({ draft: blank, sectionKey: section.key })}
+            onDelete={null}
+          />
+        ) : null}
+        {!desktop && blank ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setEditing({ draft: blank, sectionKey: section.key })}
+            style={[styles.add, { borderColor: colors.primary }]}
+          >
+            <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.body }}>
+              {t.newLine}
+            </Text>
+          </Pressable>
+        ) : null}
+        {section.addTo === "saving" ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push({ pathname: "/new-entry", params: { kind: "SAVING" } })}
+            style={[styles.add, { borderColor: colors.primary }]}
+          >
+            <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.body }}>
+              {entry.titles.SAVING}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  };
+
+  const inSection =
+    view !== "overview" && view !== "all"
+      ? sections.find((section) => section.key === view)
       : undefined;
 
   return (
@@ -397,99 +520,48 @@ export default function SheetScreen() {
               </Text>
             </View>
           ) : null}
-          {sections.map((section) => {
-            const blank = blankFor(section);
-            return (
-              <View key={section.key}>
-                <SectionHeader
-                  title={section.title}
-                  subtitle={section.subtitle}
-                  total={section.total}
-                />
-                {desktop && (section.rows.length || blank) ? (
-                  <View style={[styles.columns, { borderBottomColor: colors.border }]}>
-                    {[
-                      [t.columns.date, 72],
-                      [t.columns.description, 0],
-                      [t.columns.category, 150],
-                      [t.columns.amount, 112],
-                      [t.columns.status, 84],
-                    ].map(([label, w]) => (
-                      <Text
-                        key={String(label)}
-                        style={[
-                          { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800" },
-                          w ? { width: Number(w) } : { flex: 1 },
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                    ))}
-                    <View style={{ width: 110 + touch.min - 8 }} />
-                  </View>
-                ) : null}
-                {section.rows.map((row) => {
-                  const draft = draftFromRow(row);
-                  return desktop ? (
-                    <RowTable
-                      key={row.id}
-                      row={row}
-                      draft={draft}
-                      state={states[row.id]}
-                      month={month}
-                      onChange={(patch, commit) => commit && changeRow(row, patch)}
-                      onOpen={() => setEditing({ draft })}
-                      onDelete={() => removeRow(row)}
-                    />
-                  ) : (
-                    <RowCard
-                      key={row.id}
-                      row={row}
-                      state={states[row.id]}
-                      onPress={() => setEditing({ draft })}
-                    />
-                  );
-                })}
-                {desktop && blank ? (
-                  <RowTable
-                    row={null}
-                    draft={blank}
-                    state={states[blank.key]}
-                    month={month}
-                    onChange={(patch, commit) => {
-                      const next = { ...patch };
-                      if (next.amount !== undefined) next.amount = parseMoneyInput(next.amount);
-                      changeBlank(section, next, commit);
-                    }}
-                    onOpen={() => setEditing({ draft: blank, sectionKey: section.key })}
-                    onDelete={null}
+          {data && !allEmpty && !inSection ? (
+            view === "all" ? null : (
+              <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
+                {scope === "family" ? t.familyHint : t.overviewHint}
+              </Text>
+            )
+          ) : null}
+          {inSection || view === "all" ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setView("overview")}
+              style={styles.back}
+            >
+              <Ionicons name="chevron-back" size={20} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.body }}>
+                {t.backToCards}
+              </Text>
+            </Pressable>
+          ) : null}
+          {view === "all" ? sections.map(renderSection) : null}
+          {inSection ? renderSection(inSection) : null}
+          {data && view !== "all" && !inSection ? (
+            <>
+              <View style={styles.grid}>
+                {sections.map((section) => (
+                  <SummaryCard
+                    key={section.key}
+                    section={section}
+                    wide={desktop}
+                    onPress={() => setView(section.key)}
                   />
-                ) : null}
-                {!desktop && blank ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setEditing({ draft: blank, sectionKey: section.key })}
-                    style={[styles.add, { borderColor: colors.primary }]}
-                  >
-                    <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.body }}>
-                      {t.newLine}
-                    </Text>
-                  </Pressable>
-                ) : null}
-                {section.addTo === "saving" ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => router.push({ pathname: "/add", params: { kind: "SAVING" } })}
-                    style={[styles.add, { borderColor: colors.primary }]}
-                  >
-                    <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.body }}>
-                      {entry.titles.SAVING}
-                    </Text>
-                  </Pressable>
-                ) : null}
+                ))}
               </View>
-            );
-          })}
+              {allEmpty ? null : (
+                <Button
+                  label={t.fullView}
+                  variant="soft"
+                  onPress={() => setView("all")}
+                />
+              )}
+            </>
+          ) : null}
         </ScrollView>
         <Totals rows={rowsForTotals} />
       </View>
@@ -522,7 +594,93 @@ export default function SheetScreen() {
   );
 }
 
+function SummaryCard({
+  section,
+  wide,
+  onPress,
+}: {
+  section: Section;
+  wide: boolean;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  const accent =
+    section.tone === "success"
+      ? colors.success
+      : section.tone === "danger"
+        ? colors.danger
+        : colors.primary;
+  const soft =
+    section.tone === "success"
+      ? colors.successSoft
+      : section.tone === "danger"
+        ? colors.dangerSoft
+        : colors.primarySoft;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${section.title}, ${formatCurrency(section.total)}, ${t.entries(section.rows.length)}`}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.summary,
+        {
+          flexBasis: wide ? "31%" : "47%",
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          opacity: pressed ? 0.8 : 1,
+        },
+      ]}
+    >
+      <View style={styles.summaryTop}>
+        <View style={[styles.summaryIcon, { backgroundColor: soft }]}>
+          <Ionicons name={section.icon} size={20} color={accent} />
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+      </View>
+      <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>
+        {section.title}
+      </Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={{ color: accent, fontWeight: "800", fontSize: typography.title }}
+      >
+        {formatCurrency(section.total)}
+      </Text>
+      <Text numberOfLines={2} style={{ color: colors.textMuted, fontSize: typography.caption }}>
+        {section.subtitle ? `${section.subtitle} · ` : ""}
+        {t.entries(section.rows.length)}
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  back: {
+    minHeight: touch.min,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xxs,
+    alignSelf: "flex-start",
+  },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginVertical: spacing.xs },
+  summary: {
+    flexGrow: 1,
+    minHeight: 132,
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    gap: spacing.xxs,
+  },
+  summaryTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  summaryIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: spacing.xxs,
+  },
   page: {
     flex: 1,
     width: "100%",

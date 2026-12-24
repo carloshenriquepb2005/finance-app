@@ -53,5 +53,22 @@ export const month = {
   discardDraft: "Começar de novo",
   continueDraft: "Continuar",
   lineLabel: (index: number) => `Linha ${index}`,
+  monthNames: [
+    "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
+    "Jul", "Ago", "Set", "Out", "Nov", "Dez",
+  ],
+  previousYear: "Ano anterior",
+  nextYear: "Próximo ano",
+  currentMonth: "atual",
+  problems: {
+    account: "Escolha a conta antes de continuar.",
+    empty: "Adicione pelo menos um lançamento ou toque em “Pular”.",
+    lines: "Preencha o nome e o valor das linhas marcadas em vermelho.",
+    name: "Falta dizer o que é (pelo menos 2 letras).",
+    amount: "Falta o valor.",
+    total: "Informe o total da fatura ou toque em “Pular”.",
+    savingEmpty: "Informe quanto guardou ou toque em “Não guardei nada”.",
+    savingAccounts: "Escolha de qual conta saiu e para qual poupança foi.",
+  },
   removeLine: "Remover esta linha",
 } as const;

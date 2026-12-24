@@ -1,14 +1,17 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { BottomSheet } from "../../src/components/bottom-sheet";
 import { CategoryPicker } from "../../src/components/category-picker";
 import { PaymentPicker } from "../../src/components/payment-picker";
 import { StepHeader } from "../../src/components/step-header";
 import { useToast } from "../../src/components/toast";
-import { Button, confirmAction, ErrorText, Field } from "../../src/components/ui";
+import { Button, confirmAction, DescriptionField, ErrorText } from "../../src/components/ui";
+import { clipDescription } from "../../src/constants/limits";
 import { common } from "../../src/i18n/common";
 import { importer as t } from "../../src/i18n/import";
 import { api } from "../../src/services/api";
@@ -27,8 +30,8 @@ import {
 } from "../../src/services/finance";
 import { useTheme } from "../../src/theme/theme-provider";
 import { layout, radius, spacing, touch, typography } from "../../src/theme/tokens";
-import { formatCurrency } from "../../src/utils/currency";
-import { formatDate } from "../../src/utils/date";
+import { formatCurrency, subtractMoney } from "../../src/utils/currency";
+import { formatDate, formatDay } from "../../src/utils/date";
 import { goBackOr } from "../../src/utils/navigation";
 
 const OUT_ACTIONS: ConfirmAction[] = ["EXPENSE", "SAVING", "INVOICE_PAYMENT", "TRANSFER", "MATCH"];
@@ -58,7 +61,7 @@ function ReviewLine({
       ? "EXPENSE"
       : "INCOME";
   const [action, setAction] = useState<ConfirmAction>(suggested);
-  const [description, setDescription] = useState(line.description);
+  const [description, setDescription] = useState(clipDescription(line.description));
   const [categoryId, setCategoryId] = useState<string | undefined>(line.suggestedCategoryId ?? undefined);
   const [destination, setDestination] = useState<string>();
   const [invoiceId, setInvoiceId] = useState<string>();
@@ -155,7 +158,7 @@ function ReviewLine({
       </View>
       {needsCategory ? (
         <View style={{ gap: spacing.md }}>
-          <Field label={t.description} value={description} onChangeText={setDescription} maxLength={160} />
+          <DescriptionField label={t.description} value={description} onChangeText={setDescription} />
           <CategoryPicker categories={typed} value={categoryId} onChange={setCategoryId} label={t.category} />
           <Pressable
             accessibilityRole="checkbox"
@@ -218,33 +221,106 @@ function ReviewLine({
   );
 }
 
+/** A line can be approved straight from the list when the suggestion is complete. */
+function quickAction(line: ImportLine): ConfirmAction | null {
+  if (line.suggestedKind === "MATCH" && line.matchTransactionId) return "MATCH";
+  if (
+    (line.suggestedKind === "EXPENSE" || line.suggestedKind === "INCOME") &&
+    line.suggestedCategoryId
+  )
+    return line.suggestedKind;
+  return null;
+}
+
+function SummaryLine({
+  line,
+  categoryName,
+  selected,
+  onToggle,
+  onOpen,
+  onSkip,
+}: {
+  line: ImportLine;
+  categoryName?: string;
+  selected: boolean;
+  onToggle: (() => void) | null;
+  onOpen: () => void;
+  onSkip: () => void;
+}) {
+  const { colors } = useTheme();
+  const incoming = line.direction === "IN";
+  const action = quickAction(line);
+  const detail = action
+    ? action === "MATCH"
+      ? t.actions.MATCH
+      : (categoryName ?? t.actions[action])
+    : line.suggestedKind && line.suggestedKind in t.actions
+      ? `${t.actions[line.suggestedKind as ConfirmAction]} · ${t.needsReview}`
+      : t.needsReview;
+  return (
+    <View style={[styles.line, { backgroundColor: colors.surface, borderColor: selected ? colors.primary : colors.border }]}>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: selected, disabled: !onToggle }}
+        accessibilityLabel={`${clipDescription(line.description)}, ${formatCurrency(line.amount)}`}
+        onPress={onToggle ?? onOpen}
+        hitSlop={spacing.xs}
+        style={styles.tick}
+      >
+        <View
+          style={[
+            styles.box,
+            {
+              borderColor: onToggle ? colors.primary : colors.border,
+              backgroundColor: selected ? colors.primary : "transparent",
+            },
+          ]}
+        >
+          {selected ? <Ionicons name="checkmark" size={18} color={colors.onPrimary} /> : null}
+        </View>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityHint={t.adjust} onPress={onOpen} style={{ flex: 1, gap: 2 }}>
+        <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "700", fontSize: typography.body }}>
+          {clipDescription(line.description)}
+        </Text>
+        <Text numberOfLines={1} style={{ color: action ? colors.textMuted : colors.warning, fontSize: typography.label, fontWeight: action ? "500" : "700" }}>
+          {formatDay(line.date)} · {detail}
+        </Text>
+      </Pressable>
+      <Text style={{ color: incoming ? colors.success : colors.danger, fontWeight: "800", fontSize: typography.body }}>
+        {incoming ? "+" : "−"}
+        {formatCurrency(line.amount)}
+      </Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={t.actions.SKIP} onPress={onSkip} hitSlop={spacing.xs} style={styles.skip}>
+        <Ionicons name="close-circle-outline" size={22} color={colors.textMuted} />
+      </Pressable>
+    </View>
+  );
+}
+
 export default function StatementReview() {
   const { colors } = useTheme();
   const client = useQueryClient();
+  const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const categories = useCategories();
   const detail = useQuery({
     queryKey: ["statement-imports", id],
     queryFn: () => api<ImportDetail>(`/statement-imports/${id}`),
     enabled: Boolean(id),
   });
-  const [cursor, setCursor] = useState<number | null>(null);
+  const [unselected, setUnselected] = useState<Set<string>>(new Set());
+  const [opened, setOpened] = useState<ImportLine | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const lines = useMemo(() => detail.data?.lines ?? [], [detail.data]);
+  const categoryName = useMemo(
+    () => new Map((categories.data ?? []).map((item) => [item.id, item.name])),
+    [categories.data],
+  );
 
-  if (cursor === null && detail.data) {
-    const first = detail.data.lines.findIndex((line) => line.status === "PENDING");
-    setCursor(first < 0 ? detail.data.lines.length : first);
-  }
-
-  const advance = async () => {
-    const fresh = (await detail.refetch()).data;
-    const list = fresh?.lines ?? [];
-    const from = cursor ?? 0;
-    let next = list.findIndex((line, index) => index > from && line.status === "PENDING");
-    if (next < 0) next = list.findIndex((line) => line.status === "PENDING");
-    setCursor(next < 0 ? list.length : next);
-  };
-
-  if (detail.isLoading || cursor === null)
+  if (detail.isLoading)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
         <Text style={{ color: colors.textMuted, padding: spacing.lg, fontSize: typography.body }}>{common.loading}</Text>
@@ -261,104 +337,227 @@ export default function StatementReview() {
     );
 
   const data = detail.data;
-  const line = lines[cursor];
-  const done = cursor >= lines.length || data.status === "DONE";
+  const pending = lines.filter((line) => line.status === "PENDING");
+  const handled = lines.filter((line) => line.status !== "PENDING");
+  const chosen = pending.filter((line) => quickAction(line) && !unselected.has(line.id));
+  const done = !pending.length || data.status === "DONE";
+  const toggle = (line: ImportLine) =>
+    setUnselected((current) => {
+      const next = new Set(current);
+      if (next.has(line.id)) next.delete(line.id);
+      else next.add(line.id);
+      return next;
+    });
+  const refresh = async () => {
+    await invalidateFinance(client);
+    await detail.refetch();
+  };
+
+  const approve = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api<{ confirmed: number; warnings: string[] }>(
+        `/statement-imports/${data.id}/confirm-batch`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            items: chosen.map((line) => {
+              const action = quickAction(line) as ConfirmAction;
+              return {
+                lineId: line.id,
+                action,
+                description: clipDescription(line.description),
+                categoryId: action === "MATCH" ? undefined : (line.suggestedCategoryId ?? undefined),
+                matchTransactionId: action === "MATCH" ? (line.matchTransactionId ?? undefined) : undefined,
+              };
+            }),
+          }),
+        },
+      );
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast(result.warnings.length ? t.warningInvoice : t.approved(result.confirmed));
+      await refresh();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : common.genericError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const skip = async (line: ImportLine) => {
+    try {
+      await api(`/statement-imports/${data.id}/lines/${line.id}/skip`, { method: "POST" });
+      toast(t.skipped, {
+        actionLabel: common.undo,
+        onAction: () =>
+          void api(`/statement-imports/${data.id}/lines/${line.id}/undo`, { method: "POST" }).then(refresh),
+      });
+      await refresh();
+    } catch (failure) {
+      toast(failure instanceof Error ? failure.message : common.genericError);
+    }
+  };
 
   const undo = async (target: ImportLine) => {
     await api(`/statement-imports/${data.id}/lines/${target.id}/undo`, { method: "POST" });
-    await detail.refetch();
+    await refresh();
   };
+
+  if (done)
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <Text accessibilityRole="header" style={{ color: colors.text, fontWeight: "800", fontSize: typography.headline }}>{t.doneTitle}</Text>
+          <View style={[styles.statement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            {(
+              [
+                [t.summary.imported, data.counts.IMPORTED],
+                [t.summary.matched, data.counts.MATCHED],
+                [t.summary.skipped, data.counts.SKIPPED],
+              ] as const
+            ).map(([label, value]) => (
+              <View key={label} style={styles.summaryRow}>
+                <Text style={{ color: colors.text, fontSize: typography.body }}>{label}</Text>
+                <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.title }}>{value}</Text>
+              </View>
+            ))}
+          </View>
+          {data.balanceCheck ? (
+            <View style={[styles.statement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>{t.balanceTitle}</Text>
+              <View style={styles.summaryRow}>
+                <Text style={{ color: colors.textMuted, fontSize: typography.body }}>{t.balanceStatement}</Text>
+                <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>{formatCurrency(data.balanceCheck.statementBalance)}</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={{ color: colors.textMuted, fontSize: typography.body }}>{t.balanceApp}</Text>
+                <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>{formatCurrency(data.balanceCheck.appBalance)}</Text>
+              </View>
+              {subtractMoney(data.balanceCheck.statementBalance, data.balanceCheck.appBalance).replace("-", "") === "0.00" ? (
+                <Text style={{ color: colors.success, fontWeight: "800", fontSize: typography.body }}>{t.balanceOk}</Text>
+              ) : (
+                <Text style={{ color: colors.warning, fontWeight: "700", fontSize: typography.body }}>{t.balanceDifferent}</Text>
+              )}
+            </View>
+          ) : null}
+          <Button label={t.openSheet} onPress={() => router.replace("/(tabs)/sheet")} />
+          <Button variant="soft" label={t.title} onPress={() => router.replace("/import")} />
+        </ScrollView>
+      </SafeAreaView>
+    );
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {!done && line ? (
-          <>
-            <StepHeader
-              stepLabel={`${data.account.name} · ${data.fileName}`}
-              current={cursor + 1}
-              total={Math.max(lines.length, 1)}
-              title={t.progress(cursor + 1, lines.length)}
+        <StepHeader
+          stepLabel={`${data.account.name} · ${data.fileName}`}
+          current={handled.length}
+          total={Math.max(lines.length, 1)}
+          title={t.reviewTitle(pending.length)}
+          hint={t.reviewHint}
+        />
+        <View style={styles.summaryRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              setUnselected(chosen.length ? new Set(pending.map((line) => line.id)) : new Set())
+            }
+            style={{ minHeight: touch.min, justifyContent: "center" }}
+          >
+            <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.label }}>
+              {chosen.length ? t.selectNone : t.selectAll}
+            </Text>
+          </Pressable>
+          <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
+            {t.selectedCount(chosen.length)}
+          </Text>
+        </View>
+        <View style={{ gap: spacing.xs }}>
+          {pending.map((line) => (
+            <SummaryLine
+              key={line.id}
+              line={line}
+              categoryName={line.suggestedCategoryId ? categoryName.get(line.suggestedCategoryId) : undefined}
+              selected={Boolean(quickAction(line)) && !unselected.has(line.id)}
+              onToggle={quickAction(line) ? () => toggle(line) : null}
+              onOpen={() => setOpened(line)}
+              onSkip={() => void skip(line)}
             />
-            {line.status === "PENDING" ? (
-              <ReviewLine key={line.id} importId={data.id} line={line} accountId={data.accountId} onDone={() => void advance()} />
-            ) : (
-              <View style={{ gap: spacing.md }}>
-                <View style={[styles.statement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <Text style={{ color: colors.textMuted, fontSize: typography.label }}>{formatDate(line.date)}</Text>
-                  <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.title }}>{line.description}</Text>
-                  <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.headline }}>{formatCurrency(line.amount)}</Text>
-                  <Text style={{ color: colors.success, fontWeight: "800", fontSize: typography.body }}>
-                    {line.status === "SKIPPED" ? t.actions.SKIP : line.status === "MATCHED" ? t.actions.MATCH : t.alreadySaved}
-                  </Text>
-                </View>
-                {line.status !== "IMPORTED" ? (
-                  <Button variant="danger" label={t.undoLine} onPress={() => void undo(line)} />
-                ) : null}
-                <Button label={common.next} onPress={() => void advance()} />
-              </View>
-            )}
-            <View style={styles.row}>
-              {cursor > 0 ? (
-                <View style={{ flex: 1 }}>
-                  <Button variant="soft" label={t.previous} onPress={() => setCursor(cursor - 1)} />
-                </View>
-              ) : null}
-            </View>
+          ))}
+        </View>
+        {handled.length ? (
+          <View style={{ gap: spacing.xs }}>
             <Pressable
               accessibilityRole="button"
-              onPress={() =>
-                confirmAction(t.discardConfirm, () =>
-                  void api(`/statement-imports/${data.id}`, { method: "DELETE" })
-                    .then(() => invalidateFinance(client))
-                    .then(() => goBackOr("/(tabs)")),
-                )
-              }
-              style={{ minHeight: touch.min, justifyContent: "center", alignItems: "center" }}
+              accessibilityState={{ expanded: showDone }}
+              onPress={() => setShowDone((value) => !value)}
+              style={[styles.summaryRow, { minHeight: touch.min }]}
             >
-              <Text style={{ color: colors.danger, fontWeight: "700", fontSize: typography.label }}>{t.discard}</Text>
+              <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>{t.handled(handled.length)}</Text>
+              <Ionicons name={showDone ? "chevron-up" : "chevron-down"} size={20} color={colors.textMuted} />
             </Pressable>
-          </>
-        ) : (
-          <View style={{ gap: spacing.lg }}>
-            <Text accessibilityRole="header" style={{ color: colors.text, fontWeight: "800", fontSize: typography.headline }}>{t.doneTitle}</Text>
-            <View style={[styles.statement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              {(
-                [
-                  [t.summary.imported, data.counts.IMPORTED],
-                  [t.summary.matched, data.counts.MATCHED],
-                  [t.summary.skipped, data.counts.SKIPPED],
-                ] as const
-              ).map(([label, value]) => (
-                <View key={label} style={styles.summaryRow}>
-                  <Text style={{ color: colors.text, fontSize: typography.body }}>{label}</Text>
-                  <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.title }}>{value}</Text>
-                </View>
-              ))}
-            </View>
-            {data.balanceCheck ? (
-              <View style={[styles.statement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>{t.balanceTitle}</Text>
-                <View style={styles.summaryRow}>
-                  <Text style={{ color: colors.textMuted, fontSize: typography.body }}>{t.balanceStatement}</Text>
-                  <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>{formatCurrency(data.balanceCheck.statementBalance)}</Text>
-                </View>
-                <View style={styles.summaryRow}>
-                  <Text style={{ color: colors.textMuted, fontSize: typography.body }}>{t.balanceApp}</Text>
-                  <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>{formatCurrency(data.balanceCheck.appBalance)}</Text>
-                </View>
-                {Number(data.balanceCheck.statementBalance) === Number(data.balanceCheck.appBalance) ? (
-                  <Text style={{ color: colors.success, fontWeight: "800", fontSize: typography.body }}>{t.balanceOk}</Text>
-                ) : (
-                  <Text style={{ color: colors.warning, fontWeight: "700", fontSize: typography.body }}>{t.balanceDifferent}</Text>
-                )}
-              </View>
-            ) : null}
-            <Button label={t.openSheet} onPress={() => router.replace("/(tabs)/sheet")} />
-            <Button variant="soft" label={t.title} onPress={() => router.replace("/import")} />
+            {showDone
+              ? handled.map((line) => (
+                  <View key={line.id} style={[styles.line, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "700", fontSize: typography.body }}>{clipDescription(line.description)}</Text>
+                      <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
+                        {formatDay(line.date)} · {line.status === "SKIPPED" ? t.actions.SKIP : line.status === "MATCHED" ? t.actions.MATCH : t.summary.imported}
+                      </Text>
+                    </View>
+                    <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body }}>{formatCurrency(line.amount)}</Text>
+                    {line.status !== "IMPORTED" ? (
+                      <Pressable accessibilityRole="button" onPress={() => void undo(line)} style={styles.skip}>
+                        <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.label }}>{t.undoLine}</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ))
+              : null}
           </View>
-        )}
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() =>
+            confirmAction(
+              t.discardConfirm,
+              () =>
+                void api(`/statement-imports/${data.id}`, { method: "DELETE" })
+                  .then(() => invalidateFinance(client))
+                  .then(() => goBackOr("/(tabs)")),
+              { title: common.dialogs.discardImport, confirmLabel: common.dialogs.discard },
+            )
+          }
+          style={{ minHeight: touch.min, justifyContent: "center", alignItems: "center" }}
+        >
+          <Text style={{ color: colors.danger, fontWeight: "700", fontSize: typography.label }}>{t.discard}</Text>
+        </Pressable>
       </ScrollView>
+      <View style={[styles.footer, { borderTopColor: colors.border, backgroundColor: colors.background }]}>
+        <View style={styles.footerInner}>
+          <ErrorText error={error} />
+          <Button
+            label={busy ? common.saving : t.approve(chosen.length)}
+            disabled={busy || !chosen.length}
+            onPress={() => void approve()}
+          />
+        </View>
+      </View>
+      <BottomSheet visible={Boolean(opened)} title={t.adjust} onClose={() => setOpened(null)}>
+        {opened ? (
+          <ReviewLine
+            key={opened.id}
+            importId={data.id}
+            line={opened}
+            accountId={data.accountId}
+            onDone={() => {
+              setOpened(null);
+              void detail.refetch();
+            }}
+          />
+        ) : null}
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -369,6 +568,10 @@ const styles = StyleSheet.create({
   option: { minHeight: touch.min + 8, flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: radius.lg, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, gap: spacing.sm },
   check: { minHeight: touch.min, flexDirection: "row", alignItems: "center", gap: spacing.sm },
   box: { width: 28, height: 28, borderRadius: radius.sm, borderWidth: 2, alignItems: "center", justifyContent: "center" },
-  row: { flexDirection: "row", gap: spacing.sm },
   summaryRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  line: { minHeight: touch.min + 16, flexDirection: "row", alignItems: "center", gap: spacing.sm, borderWidth: 1, borderRadius: radius.lg, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm },
+  tick: { width: touch.min - 8, height: touch.min, alignItems: "center", justifyContent: "center" },
+  skip: { minWidth: touch.min - 8, minHeight: touch.min, alignItems: "center", justifyContent: "center" },
+  footer: { borderTopWidth: 1, padding: spacing.lg },
+  footerInner: { gap: spacing.sm, width: "100%", maxWidth: layout.formMaxWidth, alignSelf: "center" },
 });

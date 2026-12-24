@@ -1,7 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { router, Tabs } from "expo-router";
-import { useEffect, useState } from "react";
+import { Tabs } from "expo-router";
+import { useState } from "react";
 import {
   Pressable,
   View,
@@ -10,7 +9,8 @@ import {
 } from "react-native";
 import { AddMenu } from "../../src/components/add-menu";
 import { nav } from "../../src/i18n/nav";
-import { pendingInviteKey } from "../../src/services/pending-invite";
+import { PaymentConfirmations } from "../../src/components/payment-confirmations";
+import { PendingInviteDialog } from "../../src/components/pending-invite";
 import { layout, typography } from "../../src/theme/tokens";
 import { useTheme } from "../../src/theme/theme-provider";
 
@@ -19,11 +19,6 @@ export default function TabsLayout() {
   const { width } = useWindowDimensions();
   const desktop = width >= layout.desktopBreakpoint;
   const [menuOpen, setMenuOpen] = useState(false);
-  useEffect(() => {
-    void AsyncStorage.getItem(pendingInviteKey).then((code) => {
-      if (code) router.push({ pathname: "/join", params: { code } });
-    });
-  }, []);
   // On phones the bar keeps five places; the rest live under "Mais".
   const onlyDesktop = desktop ? undefined : null;
   const icon =
@@ -149,6 +144,8 @@ export default function TabsLayout() {
         />
       </Tabs>
       <AddMenu visible={menuOpen} onClose={() => setMenuOpen(false)} />
+      <PendingInviteDialog />
+      <PaymentConfirmations />
     </>
   );
 }

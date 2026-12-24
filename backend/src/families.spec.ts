@@ -4,20 +4,27 @@ import {
   GoneException,
   NotFoundException,
 } from '@nestjs/common';
-import { readAccess } from './common/access/access.js';
+import { readAccess, resourceOwner } from './common/access/access.js';
+import { CreditCardsService } from './modules/credit-cards/credit-cards.service.js';
 import { FamiliesService } from './modules/families/families.service.js';
 import { TransactionsService } from './modules/transactions/transactions.service.js';
 
 const members = [{ userId: 'mae' }, { userId: 'filho' }, { userId: 'filha' }];
-const db = (membership: null | { role: string; shares?: object[] }) => ({
+const db = (
+  membership: null | { role: string; shares?: object[]; outgoing?: object[] },
+) => ({
   familyMember: {
     findUnique: jest.fn().mockResolvedValue(
       membership && {
         role: membership.role,
+        familyId: 'f',
         family: { members },
         shares: membership.shares ?? [],
       },
     ),
+  },
+  resourceShare: {
+    findMany: jest.fn().mockResolvedValue(membership?.outgoing ?? []),
   },
 });
 const run = (tx: object) =>
@@ -32,12 +39,45 @@ describe('who can read what', () => {
     });
   });
 
-  it('an admin sees every member of their family', async () => {
-    const access = await readAccess(db({ role: 'ADMIN' }) as never, 'mae');
-    expect(access.userIds).toEqual(['mae', 'filho', 'filha']);
+  it('the family view of a person without a family is empty', async () => {
+    await expect(
+      readAccess(db(null) as never, 'solo', 'family'),
+    ).resolves.toEqual({ userIds: [], accountIds: [], cardIds: [] });
   });
 
-  it('a member sees their own rows plus only what was shared with them', async () => {
+  it('an admin does not see the personal rows of other members', async () => {
+    const access = await readAccess(
+      db({ role: 'ADMIN' }) as never,
+      'mae',
+      'family',
+    );
+    expect(access.userIds).toEqual([]);
+    expect(access).toEqual({ userIds: [], accountIds: [], cardIds: [] });
+  });
+
+  it('the family view holds only what is shared, both ways, and never personal rows', async () => {
+    const shares = [
+      { account: null, creditCard: { id: 'nubank', userId: 'mae' } },
+    ];
+    const outgoing = [{ accountId: 'conjunta', creditCardId: null }];
+    const client = db({ role: 'MEMBER', shares, outgoing });
+    await expect(
+      readAccess(client as never, 'filho', 'family'),
+    ).resolves.toEqual({
+      userIds: [],
+      accountIds: ['conjunta'],
+      cardIds: ['nubank'],
+    });
+    expect(client.resourceShare.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          member: { familyId: 'f' },
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('detail reads see their own rows plus only what was shared with them', async () => {
     const shares = [
       { account: null, creditCard: { id: 'nubank', userId: 'mae' } },
       { account: { id: 'casa', userId: 'mae' }, creditCard: null },
@@ -79,8 +119,11 @@ describe('who can read what', () => {
 
   it('an ownerId filter is intersected with visibility, not substituted for it', async () => {
     const findMany = jest.fn().mockResolvedValue([]);
+    const shares = [
+      { account: null, creditCard: { id: 'nubank', userId: 'mae' } },
+    ];
     const service = new TransactionsService({
-      ...db({ role: 'MEMBER' }),
+      ...db({ role: 'MEMBER', shares }),
       transaction: { findMany },
     } as never);
     await service.list('filho', { scope: 'family', ownerId: 'mae' });
@@ -88,13 +131,20 @@ describe('who can read what', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           userId: 'mae',
-          AND: [{ OR: [{ userId: { in: ['filho'] } }] }],
+          AND: [
+            {
+              OR: [
+                { userId: { in: [] } },
+                { creditCardId: { in: ['nubank'] } },
+              ],
+            },
+          ],
         }) as unknown,
       }),
     );
   });
 
-  it('writes stay owner-only even for an admin', async () => {
+  it('an admin cannot change rows of other members', async () => {
     const findFirst = jest.fn().mockResolvedValue(null);
     const service = new TransactionsService({
       ...db({ role: 'ADMIN' }),
@@ -104,8 +154,117 @@ describe('who can read what', () => {
       NotFoundException,
     );
     expect(findFirst).toHaveBeenCalledWith({
-      where: { id: 'do-filho', userId: 'mae' },
+      where: {
+        id: 'do-filho',
+        OR: [{ userId: 'mae' }, { createdById: 'mae' }],
+      },
     });
+  });
+});
+
+describe('posting on a shared account or card', () => {
+  const writeDb = (share: object | null, owner = 'mae') => ({
+    account: { findFirst: jest.fn().mockResolvedValue({ userId: owner }) },
+    creditCard: { findFirst: jest.fn().mockResolvedValue({ userId: owner }) },
+    resourceShare: { findFirst: jest.fn().mockResolvedValue(share) },
+  });
+
+  it('allows the owner without looking at shares', async () => {
+    const client = writeDb(null, 'filho');
+    await expect(
+      resourceOwner(client as never, 'filho', { accountId: 'a' }),
+    ).resolves.toBe('filho');
+    expect(client.resourceShare.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('returns the owner when the card was shared with the caller in the same family', async () => {
+    const client = writeDb({ id: 's' });
+    await expect(
+      resourceOwner(client as never, 'filho', { creditCardId: 'nubank' }),
+    ).resolves.toBe('mae');
+    expect(client.resourceShare.findFirst).toHaveBeenCalledWith({
+      where: {
+        creditCardId: 'nubank',
+        member: {
+          userId: 'filho',
+          family: { members: { some: { userId: 'mae' } } },
+        },
+      },
+      select: { id: true },
+    });
+  });
+
+  it('refuses an account that was not shared with the caller', async () => {
+    await expect(
+      resourceOwner(writeDb(null) as never, 'filho', { accountId: 'a' }),
+    ).resolves.toBeNull();
+  });
+
+  it('stores a purchase on a shared card under the owner and records the buyer', async () => {
+    const tx = {
+      ...writeDb({ id: 's' }),
+      creditCard: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'nubank',
+          userId: 'mae',
+          closingDay: 10,
+          dueDay: 20,
+        }),
+      },
+      category: { findFirst: jest.fn().mockResolvedValue({ id: 'cat' }) },
+      creditCardInstallment: {
+        create: jest.fn().mockResolvedValue({ id: 'inst' }),
+      },
+      creditCardInvoice: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({ id: 'inv' }),
+      },
+      transaction: { create: jest.fn() },
+      auditEvent: { create: jest.fn() },
+    };
+    await new CreditCardsService({} as never).addPurchaseInTx(
+      tx as never,
+      'filho',
+      'nubank',
+      {
+        categoryId: 'cat',
+        description: 'Mercado',
+        totalAmount: '50.00',
+        installmentCount: 1,
+        purchaseDate: new Date('2026-12-05T00:00:00.000Z'),
+      },
+    );
+    expect(tx.creditCardInstallment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ createdById: 'filho' }) as unknown,
+      }),
+    );
+    expect(tx.transaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: 'mae',
+          createdById: 'filho',
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('refuses a purchase on a card that is not shared with the caller', async () => {
+    const tx = { ...writeDb(null), category: { findFirst: jest.fn() } };
+    await expect(
+      new CreditCardsService({} as never).addPurchaseInTx(
+        tx as never,
+        'filho',
+        'nubank',
+        {
+          categoryId: 'cat',
+          description: 'Mercado',
+          totalAmount: '50.00',
+          installmentCount: 1,
+          purchaseDate: new Date('2026-12-05T00:00:00.000Z'),
+        },
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 

@@ -1,5 +1,16 @@
 import type { ExpoConfig, ConfigContext } from "expo/config";
 
+// Invite links (https://<site>/join?code=...) open the app on Android.
+const webHost = (() => {
+  try {
+    return process.env.EXPO_PUBLIC_WEB_URL
+      ? new URL(process.env.EXPO_PUBLIC_WEB_URL).host
+      : null;
+  } catch {
+    return null;
+  }
+})();
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: process.env.EXPO_PUBLIC_APP_NAME ?? "Finora",
@@ -11,6 +22,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     "expo-router",
     "expo-secure-store",
+    "expo-sharing",
     [
       "expo-local-authentication",
       { faceIDPermission: "Use o Face ID para proteger seus dados no Finora." },
@@ -35,6 +47,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     versionCode: 1,
     adaptiveIcon: { backgroundColor: "#5B5CE2" },
     permissions: ["USE_BIOMETRIC", "POST_NOTIFICATIONS"],
+    intentFilters: webHost
+      ? [
+          {
+            action: "VIEW",
+            autoVerify: true,
+            data: [{ scheme: "https", host: webHost, pathPrefix: "/join" }],
+            category: ["BROWSABLE", "DEFAULT"],
+          },
+        ]
+      : undefined,
   },
   ios: {
     bundleIdentifier:

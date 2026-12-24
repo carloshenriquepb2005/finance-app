@@ -15,7 +15,7 @@ describe('concurrent balance changes', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       account: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'acc' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'acc', userId: 'u' }),
         updateMany: jest.fn(),
       },
     };
@@ -39,7 +39,7 @@ describe('concurrent balance changes', () => {
   };
   const prisma = (tx: object) => ({
     transaction: { findFirst: jest.fn().mockResolvedValue(existing) },
-    account: { findFirst: jest.fn().mockResolvedValue({ id: 'acc' }) },
+    account: { findFirst: jest.fn().mockResolvedValue({ id: 'acc', userId: 'u' }) },
     $transaction: run(tx),
   });
 
@@ -47,7 +47,7 @@ describe('concurrent balance changes', () => {
     const tx = {
       transaction: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       account: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'acc' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'acc', userId: 'u' }),
         updateMany: jest.fn(),
       },
     };

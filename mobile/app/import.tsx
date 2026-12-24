@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
+import { File } from "expo-file-system";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -54,12 +55,8 @@ export default function ImportScreen() {
       const form = new FormData();
       form.append("accountId", accountId);
       if (Platform.OS === "web" && asset.file) form.append("file", asset.file, asset.name);
-      else
-        form.append("file", {
-          uri: asset.uri,
-          name: asset.name,
-          type: asset.mimeType ?? "application/octet-stream",
-        } as unknown as Blob);
+      // Expo's fetch only sends real Blobs; expo-file-system's File is one.
+      else form.append("file", new File(asset.uri) as unknown as Blob, asset.name);
       const result = await apiUpload<UploadResult>("/statement-imports", form);
       await invalidateFinance(client);
       if (!result.created && !result.id) setNotice(t.alreadyDone);

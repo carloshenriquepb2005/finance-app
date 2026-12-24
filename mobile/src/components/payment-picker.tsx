@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { entry } from "../i18n/entry";
 import type { AccountItem, CardItem } from "../services/family";
@@ -22,7 +23,12 @@ export function PaymentPicker({
   allowCards?: boolean;
 }) {
   const { colors } = useTheme();
-  const option = (kind: PaymentChoice["kind"], id: string, name: string) => {
+  const option = (
+    kind: PaymentChoice["kind"],
+    id: string,
+    name: string,
+    sharedBy?: string,
+  ) => {
     const active = value?.kind === kind && value.id === id;
     return (
       <Pressable
@@ -38,15 +44,35 @@ export function PaymentPicker({
           },
         ]}
       >
-        <Text
-          style={{
-            color: active ? colors.onPrimary : colors.text,
-            fontWeight: "700",
-            fontSize: typography.body,
-          }}
-        >
-          {name}
-        </Text>
+        <View style={styles.optionRow}>
+          {sharedBy ? (
+            <Ionicons
+              name="people"
+              size={16}
+              color={active ? colors.onPrimary : colors.primary}
+            />
+          ) : null}
+          <Text
+            style={{
+              color: active ? colors.onPrimary : colors.text,
+              fontWeight: "700",
+              fontSize: typography.body,
+            }}
+          >
+            {name}
+          </Text>
+        </View>
+        {sharedBy ? (
+          <Text
+            style={{
+              color: active ? colors.onPrimary : colors.primary,
+              fontSize: typography.caption,
+              fontWeight: "700",
+            }}
+          >
+            {entry.familyBadge} · {entry.ownedBy(sharedBy)}
+          </Text>
+        ) : null}
       </Pressable>
     );
   };
@@ -59,7 +85,9 @@ export function PaymentPicker({
             {entry.accountsGroup}
           </Text>
           <View style={styles.row}>
-            {accounts.map((item) => option("account", item.id, item.name))}
+            {accounts.map((item) =>
+              option("account", item.id, item.name, item.sharedBy),
+            )}
           </View>
         </>
       ) : null}
@@ -69,7 +97,7 @@ export function PaymentPicker({
             {entry.cardsGroup}
           </Text>
           <View style={styles.row}>
-            {cards.map((item) => option("card", item.id, item.name))}
+            {cards.map((item) => option("card", item.id, item.name, item.sharedBy))}
           </View>
         </>
       ) : null}
@@ -87,5 +115,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xxs,
   },
+  optionRow: { flexDirection: "row", alignItems: "center", gap: spacing.xxs },
 });

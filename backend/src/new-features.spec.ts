@@ -1,4 +1,8 @@
-import { ConflictException, HttpException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+} from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { Prisma } from './generated/prisma/client.js';
@@ -7,6 +11,7 @@ import { parseCalendarDate } from './common/validation/calendar-date.js';
 import { BatchRequestDto } from './modules/transactions/dto/batch.dto.js';
 import { CreateTransactionDto } from './modules/transactions/dto/create-transaction.dto.js';
 import { BatchService } from './modules/transactions/batch.service.js';
+import { TransactionsService } from './modules/transactions/transactions.service.js';
 import { CreditCardsService } from './modules/credit-cards/credit-cards.service.js';
 import { MonthlySheetService } from './modules/monthly-sheet/monthly-sheet.service.js';
 
@@ -201,7 +206,7 @@ describe('batch saving', () => {
 });
 
 describe('card purchases', () => {
-  const card = { id: 'card', closingDay: 10, dueDay: 20 };
+  const card = { id: 'card', userId: 'u', closingDay: 10, dueDay: 20 };
   const baseTx = (invoiceLookup: jest.Mock) => ({
     creditCard: { findFirst: jest.fn().mockResolvedValue(card) },
     category: { findFirst: jest.fn().mockResolvedValue({ id: 'cat' }) },
@@ -398,5 +403,35 @@ describe('monthly sheet', () => {
       0,
     ).where;
     expect(JSON.stringify(where)).toContain('"userId"');
+  });
+});
+
+describe('"Vou pagar" confirmations', () => {
+  it("lists only the caller's pending entries whose day has come", async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const service = new TransactionsService({
+      transaction: { findMany },
+    } as never);
+    await service.awaitingConfirmation('u', '2026-12-24');
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: 'u',
+          status: 'PENDING',
+          creditCardId: null,
+          dueDate: { lte: new Date('2026-12-24T00:00:00.000Z') },
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('refuses an impossible date', () => {
+    const service = new TransactionsService({} as never);
+    expect(() => service.awaitingConfirmation('u', '2026-02-31')).toThrow(
+      BadRequestException,
+    );
+    expect(() => service.awaitingConfirmation('u', 'amanhã')).toThrow(
+      BadRequestException,
+    );
   });
 });
