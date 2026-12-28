@@ -6,6 +6,12 @@ export const importer = {
   howTo:
     "No app ou site do seu banco, procure “Extrato” e baixe em OFX (melhor), CSV ou PDF.",
   uploading: "Lendo o extrato…",
+  opening: "Abrindo seus arquivos…",
+  needAccount: "Escolha ou crie a conta do extrato acima para liberar o envio.",
+  pickerFailed:
+    "Não conseguimos abrir os arquivos do celular. Feche e abra o app e tente de novo; se continuar, atualize o app.",
+  tooLarge: "O arquivo é maior que 5 MB. Envie um período menor.",
+  readFailed: "Não foi possível ler o arquivo.",
   inProgress: "Extratos em andamento",
   continue: "Continuar de onde parei",
   linesLeft: (count: number) =>
@@ -62,9 +68,11 @@ export const importer = {
   reviewTitle: (count: number) =>
     count === 1 ? "1 lançamento para conferir" : `${count} lançamentos para conferir`,
   reviewHint:
-    "A IA já sugeriu o que é cada um. Marque os que estão certos e aprove; toque em um para ajustar.",
-  needsReview: "toque para ajustar",
+    "A IA já sugeriu o que é cada um. Toque nos cards para marcar ou desmarcar e aprove; use Ajustar para mudar um lançamento.",
+  needsReview: "precisa de ajuste",
   adjust: "Ajustar lançamento",
+  adjustShort: "Ajustar",
+  reviewBadge: "Revisar",
   selectAll: "Marcar todos",
   selectNone: "Desmarcar todos",
   selectedCount: (count: number) =>

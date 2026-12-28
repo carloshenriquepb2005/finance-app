@@ -43,12 +43,15 @@ export function BottomSheet({
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}
       >
-        <Pressable
-          accessibilityLabel={common.close}
-          style={[styles.backdrop, { backgroundColor: colors.overlay }]}
-          onPress={onClose}
-        >
+        {/* Backdrop and sheet are siblings: wrapping the ScrollView in a
+            Pressable made both fight for the touch and the scroll stuttered. */}
+        <View style={styles.root}>
           <Pressable
+            accessibilityLabel={common.close}
+            style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]}
+            onPress={onClose}
+          />
+          <View
             style={[
               styles.sheet,
               {
@@ -56,13 +59,14 @@ export function BottomSheet({
                 paddingBottom: spacing.md + insets.bottom,
               },
             ]}
-            onPress={() => undefined}
           >
             <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
             <ScrollView
               style={styles.body}
               contentContainerStyle={{ paddingBottom: spacing.xs }}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              nestedScrollEnabled
             >
               {children}
             </ScrollView>
@@ -80,15 +84,15 @@ export function BottomSheet({
                 {common.close}
               </Text>
             </Pressable>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: "flex-end" },
+  root: { flex: 1, justifyContent: "flex-end" },
   sheet: {
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,

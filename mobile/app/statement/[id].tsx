@@ -259,44 +259,78 @@ function SummaryLine({
     : line.suggestedKind && line.suggestedKind in t.actions
       ? `${t.actions[line.suggestedKind as ConfirmAction]} · ${t.needsReview}`
       : t.needsReview;
+  const label = `${clipDescription(line.description)}, ${formatCurrency(line.amount)}`;
+  // The whole card is the touch target: it toggles a line the AI fully
+  // suggested, and opens the adjust sheet for one that still needs review.
   return (
-    <View style={[styles.line, { backgroundColor: colors.surface, borderColor: selected ? colors.primary : colors.border }]}>
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: selected, disabled: !onToggle }}
-        accessibilityLabel={`${clipDescription(line.description)}, ${formatCurrency(line.amount)}`}
-        onPress={onToggle ?? onOpen}
-        hitSlop={spacing.xs}
-        style={styles.tick}
-      >
-        <View
-          style={[
-            styles.box,
-            {
-              borderColor: onToggle ? colors.primary : colors.border,
-              backgroundColor: selected ? colors.primary : "transparent",
-            },
-          ]}
-        >
-          {selected ? <Ionicons name="checkmark" size={18} color={colors.onPrimary} /> : null}
+    <Pressable
+      accessibilityRole={onToggle ? "checkbox" : "button"}
+      accessibilityState={onToggle ? { checked: selected } : undefined}
+      accessibilityLabel={label}
+      accessibilityHint={onToggle ? undefined : t.adjust}
+      onPress={onToggle ?? onOpen}
+      style={({ pressed }) => [
+        styles.card,
+        {
+          backgroundColor: selected ? colors.primarySoft : colors.surface,
+          borderColor: selected ? colors.primary : onToggle ? colors.border : colors.warning,
+          opacity: pressed ? 0.75 : 1,
+        },
+      ]}
+    >
+      <View style={styles.cardTop}>
+        {onToggle ? (
+          <View
+            style={[
+              styles.box,
+              {
+                borderColor: colors.primary,
+                backgroundColor: selected ? colors.primary : "transparent",
+              },
+            ]}
+          >
+            {selected ? <Ionicons name="checkmark" size={20} color={colors.onPrimary} /> : null}
+          </View>
+        ) : (
+          <View style={[styles.badge, { backgroundColor: colors.warningSoft }]}>
+            <Ionicons name="alert-circle-outline" size={16} color={colors.warning} />
+            <Text style={{ color: colors.warning, fontSize: typography.caption, fontWeight: "800" }}>{t.reviewBadge}</Text>
+          </View>
+        )}
+        <View style={{ flex: 1, gap: spacing.xxs }}>
+          <Text numberOfLines={2} style={{ color: colors.text, fontWeight: "700", fontSize: typography.body }}>
+            {clipDescription(line.description)}
+          </Text>
+          <Text numberOfLines={2} style={{ color: action ? colors.textMuted : colors.warning, fontSize: typography.label, fontWeight: action ? "500" : "700" }}>
+            {formatDay(line.date)} · {detail}
+          </Text>
         </View>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityHint={t.adjust} onPress={onOpen} style={{ flex: 1, gap: 2 }}>
-        <Text numberOfLines={1} style={{ color: colors.text, fontWeight: "700", fontSize: typography.body }}>
-          {clipDescription(line.description)}
+        <Text style={{ color: incoming ? colors.success : colors.danger, fontWeight: "800", fontSize: typography.title }}>
+          {incoming ? "+" : "−"}
+          {formatCurrency(line.amount)}
         </Text>
-        <Text numberOfLines={1} style={{ color: action ? colors.textMuted : colors.warning, fontSize: typography.label, fontWeight: action ? "500" : "700" }}>
-          {formatDay(line.date)} · {detail}
-        </Text>
-      </Pressable>
-      <Text style={{ color: incoming ? colors.success : colors.danger, fontWeight: "800", fontSize: typography.body }}>
-        {incoming ? "+" : "−"}
-        {formatCurrency(line.amount)}
-      </Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={t.actions.SKIP} onPress={onSkip} hitSlop={spacing.xs} style={styles.skip}>
-        <Ionicons name="close-circle-outline" size={22} color={colors.textMuted} />
-      </Pressable>
-    </View>
+      </View>
+      <View style={styles.cardActions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${t.adjust}: ${label}`}
+          onPress={onOpen}
+          style={({ pressed }) => [styles.cardAction, { opacity: pressed ? 0.75 : 1 }]}
+        >
+          <Ionicons name="create-outline" size={20} color={colors.primary} />
+          <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.label }}>{t.adjustShort}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${t.actions.SKIP}: ${label}`}
+          onPress={onSkip}
+          style={({ pressed }) => [styles.cardAction, { opacity: pressed ? 0.75 : 1 }]}
+        >
+          <Ionicons name="close-circle-outline" size={20} color={colors.textMuted} />
+          <Text style={{ color: colors.textMuted, fontWeight: "700", fontSize: typography.label }}>{t.actions.SKIP}</Text>
+        </Pressable>
+      </View>
+    </Pressable>
   );
 }
 
@@ -475,7 +509,7 @@ export default function StatementReview() {
             {t.selectedCount(chosen.length)}
           </Text>
         </View>
-        <View style={{ gap: spacing.xs }}>
+        <View style={{ gap: spacing.sm }}>
           {pending.map((line) => (
             <SummaryLine
               key={line.id}
@@ -571,8 +605,12 @@ const styles = StyleSheet.create({
   check: { minHeight: touch.min, flexDirection: "row", alignItems: "center", gap: spacing.sm },
   box: { width: 28, height: 28, borderRadius: radius.sm, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   summaryRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  line: { minHeight: touch.min + 16, flexDirection: "row", alignItems: "center", gap: spacing.sm, borderWidth: 1, borderRadius: radius.lg, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm },
-  tick: { width: touch.min - 8, height: touch.min, alignItems: "center", justifyContent: "center" },
+  line: { minHeight: touch.min + 16, flexDirection: "row", alignItems: "center", gap: spacing.sm, borderWidth: 1, borderRadius: radius.lg, paddingVertical: spacing.xs, paddingHorizontal: spacing.md },
+  card: { minHeight: touch.min * 2, borderWidth: 2, borderRadius: radius.xl, paddingTop: spacing.md, paddingHorizontal: spacing.md, paddingBottom: spacing.xxs, gap: spacing.xs },
+  cardTop: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  cardActions: { flexDirection: "row", justifyContent: "flex-end", gap: spacing.xs },
+  cardAction: { minHeight: touch.min, flexDirection: "row", alignItems: "center", gap: spacing.xxs, paddingHorizontal: spacing.xs },
+  badge: { flexDirection: "row", alignItems: "center", gap: spacing.xxs, borderRadius: radius.pill, paddingHorizontal: spacing.xs, paddingVertical: spacing.xxs },
   skip: { minWidth: touch.min - 8, minHeight: touch.min, alignItems: "center", justifyContent: "center" },
   footer: { borderTopWidth: 1, padding: spacing.lg },
   footerInner: { gap: spacing.sm, width: "100%", maxWidth: layout.formMaxWidth, alignSelf: "center" },

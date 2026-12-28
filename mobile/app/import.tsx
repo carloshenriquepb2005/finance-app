@@ -7,6 +7,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PaymentPicker } from "../src/components/payment-picker";
 import { Button, ErrorText } from "../src/components/ui";
+import { common } from "../src/i18n/common";
 import { importer as t } from "../src/i18n/import";
 import { api, apiUpload } from "../src/services/api";
 import { useAccounts } from "../src/services/family";
@@ -24,6 +25,7 @@ export default function ImportScreen() {
   const accounts = useAccounts("mine");
   const [accountId, setAccountId] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const open = useQuery({
@@ -36,18 +38,32 @@ export default function ImportScreen() {
   }, [accounts.data, accountId]);
 
   const pick = async () => {
-    if (!accountId) return;
+    if (!accountId) {
+      setError(t.needAccount);
+      return;
+    }
     setError(null);
     setNotice(null);
-    const picked = await DocumentPicker.getDocumentAsync({
-      copyToCacheDirectory: true,
-      multiple: false,
-      type: ["*/*"],
-    });
+    // Android and iOS open the system file picker, which needs no storage
+    // permission. If it cannot open, say so instead of failing silently.
+    let picked: DocumentPicker.DocumentPickerResult;
+    setPicking(true);
+    try {
+      picked = await DocumentPicker.getDocumentAsync({
+        copyToCacheDirectory: true,
+        multiple: false,
+        type: ["*/*"],
+      });
+    } catch {
+      setError(t.pickerFailed);
+      return;
+    } finally {
+      setPicking(false);
+    }
     const asset = picked.canceled ? undefined : picked.assets[0];
     if (!asset) return;
     if (asset.size && asset.size > 5 * 1024 * 1024) {
-      setError("O arquivo é maior que 5 MB. Envie um período menor.");
+      setError(t.tooLarge);
       return;
     }
     setBusy(true);
@@ -63,7 +79,7 @@ export default function ImportScreen() {
       else if (result.id) router.push({ pathname: "/statement/[id]", params: { id: result.id } });
       setNotice((current) => current ?? t.uploaded(result.created, result.alreadyHandled));
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Não foi possível ler o arquivo.");
+      setError(failure instanceof Error ? failure.message : t.readFailed);
     } finally {
       setBusy(false);
     }
@@ -84,8 +100,14 @@ export default function ImportScreen() {
           value={accountId ? { kind: "account", id: accountId } : null}
           onChange={(choice) => setAccountId(choice.id)}
         />
-        <Button label={busy ? t.uploading : t.chooseFile} disabled={!accountId || busy} onPress={() => void pick()} />
-        <Text style={{ color: colors.textMuted, fontSize: typography.label }}>{t.formats}</Text>
+        <Button
+          label={busy ? t.uploading : picking ? t.opening : t.chooseFile}
+          disabled={busy || picking}
+          onPress={() => void pick()}
+        />
+        <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
+          {accountId || accounts.isLoading ? t.formats : t.needAccount}
+        </Text>
         <ErrorText error={error} />
         {notice ? (
           <Text accessibilityLiveRegion="polite" style={{ color: colors.success, fontSize: typography.body, fontWeight: "700" }}>
@@ -117,7 +139,7 @@ export default function ImportScreen() {
             ))}
           </View>
         ) : null}
-        <Button variant="soft" label="Voltar" onPress={() => goBackOr("/(tabs)")} />
+        <Button variant="soft" label={common.back} onPress={() => goBackOr("/(tabs)")} />
       </ScrollView>
     </SafeAreaView>
   );
