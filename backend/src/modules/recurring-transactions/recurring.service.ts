@@ -20,9 +20,12 @@ export class RecurringService {
     });
   }
   async create(userId: string, dto: CreateRecurringDto) {
-    if (dto.type === TransactionType.TRANSFER)
+    if (
+      dto.type !== TransactionType.INCOME &&
+      dto.type !== TransactionType.EXPENSE
+    )
       throw new BadRequestException(
-        'Recorrência de transferência não é suportada.',
+        'Só entradas e gastos podem ser recorrentes.',
       );
     const account = await this.prisma.account.findFirst({
       where: { id: dto.accountId, userId, active: true },

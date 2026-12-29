@@ -24,7 +24,8 @@ export class TransfersController {
   constructor(private readonly service: TransfersService) {}
   @Post()
   @ApiOperation({
-    summary: 'Transfer funds atomically between two owned accounts',
+    summary:
+      'Transfer funds atomically between two owned accounts, or add savings without an origin',
   })
   create(
     @CurrentUser() user: AuthenticatedUser,

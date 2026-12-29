@@ -28,11 +28,12 @@ const TYPE_LABEL: Record<string, string> = {
   INCOME: 'Entrada',
   EXPENSE: 'Gasto',
   TRANSFER: 'Transferência',
+  OPENING_BALANCE: 'Saldo inicial',
 };
 const STATUS_LABEL: Record<string, string> = {
   PAID: 'Pago',
   PENDING: 'Vou pagar',
-  CANCELED: 'Cancelado',
+  CANCELLED: 'Cancelado',
 };
 
 /** Filters of an export, always inside what the caller may read. */

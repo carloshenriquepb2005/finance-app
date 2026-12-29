@@ -2,15 +2,41 @@ export type Transaction = {
   id: string;
   description: string;
   amount: string;
-  type: "INCOME" | "EXPENSE" | "TRANSFER";
+  type: "INCOME" | "EXPENSE" | "TRANSFER" | "OPENING_BALANCE";
+  /** Transfers and opening balances: did the money come in or go out? */
+  transferDirection?: "CREDIT" | "DEBIT" | null;
+  transferGroupId?: string | null;
   transactionDate: string;
   status?: "PAID" | "PENDING" | "CANCELLED";
+  dueDate?: string | null;
   notes?: string | null;
+  accountId?: string | null;
+  categoryId?: string | null;
+  creditCardId?: string | null;
+  creditCardInvoiceId?: string | null;
+  /** The card purchase this row is an installment of. */
+  installmentId?: string | null;
   category?: { name: string; icon: string; color: string } | null;
   account?: { name: string; color?: string } | null;
   creditCard?: { name: string; color?: string } | null;
   userId?: string;
+  /** Family member who posted it on a shared account or card. */
+  createdById?: string | null;
   user?: { id: string; name: string };
+};
+
+/** One entry with everything its own screen needs. */
+export type TransactionDetail = Transaction & {
+  creditCardInvoice?: { status: string } | null;
+  installment?: {
+    id: string;
+    description: string;
+    totalAmount: string;
+    installmentCount: number;
+    purchaseDate: string;
+  } | null;
+  /** The other account of a transfer, when the person may see it. */
+  counterpart?: { name: string } | null;
 };
 
 export type DashboardSummary = {

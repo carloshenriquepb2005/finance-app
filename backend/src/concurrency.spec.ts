@@ -53,7 +53,11 @@ describe('concurrent balance changes', () => {
         updateMany: jest.fn(),
       },
     };
-    const service = new TransactionsService(prisma(tx) as never);
+    const service = new TransactionsService(
+      prisma(tx) as never,
+      {} as never,
+      {} as never,
+    );
     await expect(
       service.update('u', 't', { amount: '20' }),
     ).rejects.toBeInstanceOf(ConflictException);
@@ -65,7 +69,11 @@ describe('concurrent balance changes', () => {
       transaction: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       account: { update: jest.fn() },
     };
-    const service = new TransactionsService(prisma(tx) as never);
+    const service = new TransactionsService(
+      prisma(tx) as never,
+      {} as never,
+      {} as never,
+    );
     await expect(service.remove('u', 't')).rejects.toBeInstanceOf(
       ConflictException,
     );

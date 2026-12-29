@@ -67,7 +67,13 @@ export class BatchCardPurchaseItemDto {
 
 export class BatchSavingItemDto {
   @ApiProperty({ enum: ['SAVING'] }) @IsIn(['SAVING']) kind!: 'SAVING';
-  @ApiProperty({ format: 'uuid' }) @IsUUID() sourceAccountId!: string;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Leave it out when the money did not leave a known account.',
+  })
+  @IsOptional()
+  @IsUUID()
+  sourceAccountId?: string;
   @ApiProperty({
     format: 'uuid',
     description: 'Must be a SAVINGS or INVESTMENT account.',

@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { FormScroll } from "../../src/components/keyboard";
 import { supabase } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
 import { radius, spacing } from "../../src/theme/tokens";
@@ -25,7 +26,7 @@ export default function ForgotPasswordScreen() {
   };
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-      <View style={styles.content}>
+      <FormScroll contentContainerStyle={styles.content}>
         <Pressable onPress={() => goBackOr("/(auth)/sign-in")}>
           <Text style={{ color: colors.primary, fontWeight: "700" }}>
             ‹ Voltar
@@ -76,12 +77,12 @@ export default function ForgotPasswordScreen() {
             <Text style={styles.buttonText}>Voltar ao login</Text>
           </Pressable>
         )}
-      </View>
+      </FormScroll>
     </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
-  content: { flex: 1, justifyContent: "center", padding: spacing.xl },
+  content: { flexGrow: 1, justifyContent: "center", padding: spacing.xl },
   title: { fontSize: 30, fontWeight: "800", marginTop: spacing.xxl },
   body: { fontSize: 16, lineHeight: 24, marginVertical: spacing.lg },
   input: {

@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
-import { router, type Href } from "expo-router";
+import { router, useScrollToTop, type Href } from "expo-router";
+import { useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { demoProfile } from "../../src/constants/demo";
@@ -17,42 +18,55 @@ import {
   typography,
 } from "../../src/theme/tokens";
 import type { Profile } from "../../src/types/api";
+import { openInnerTab } from "../../src/utils/navigation";
 
 type MenuItem = {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
-  href: Href;
+  open: () => void;
 };
+const go = (href: Href) => () => router.push(href);
 
 const menu: MenuItem[] = [
-  { icon: "pie-chart-outline", label: nav.more.planning, href: "/(tabs)/planning" },
-  { icon: "card-outline", label: nav.more.cards, href: "/(tabs)/cards" },
   {
-    icon: "wallet-outline",
-    label: nav.more.accounts,
-    href: { pathname: "/settings/[section]", params: { section: "account" } },
+    icon: "pie-chart-outline",
+    label: nav.more.planning,
+    open: () => openInnerTab("planning", "profile"),
   },
-  { icon: "notifications-outline", label: nav.more.notifications, href: "/notifications" },
+  {
+    icon: "card-outline",
+    label: nav.more.cards,
+    open: () => openInnerTab("cards", "profile"),
+  },
+  { icon: "wallet-outline", label: nav.more.accounts, open: go("/accounts") },
+  {
+    icon: "person-circle-outline",
+    label: nav.more.myAccount,
+    open: go({ pathname: "/settings/[section]", params: { section: "account" } }),
+  },
+  { icon: "notifications-outline", label: nav.more.notifications, open: go("/notifications") },
   {
     icon: "shield-checkmark-outline",
     label: nav.more.security,
-    href: { pathname: "/settings/[section]", params: { section: "security" } },
+    open: go({ pathname: "/settings/[section]", params: { section: "security" } }),
   },
   {
     icon: "download-outline",
     label: nav.more.export,
-    href: { pathname: "/settings/[section]", params: { section: "export" } },
+    open: go({ pathname: "/settings/[section]", params: { section: "export" } }),
   },
   {
     icon: "help-circle-outline",
     label: nav.more.help,
-    href: { pathname: "/settings/[section]", params: { section: "help" } },
+    open: go({ pathname: "/settings/[section]", params: { section: "help" } }),
   },
 ];
 
 export default function ProfileScreen() {
   const { colors, preference, setPreference } = useTheme();
   const { signOut } = useAuth();
+  const scroll = useRef<ScrollView>(null);
+  useScrollToTop(scroll);
   const profile = useQuery({
     queryKey: ["profile"],
     queryFn: () =>
@@ -75,7 +89,7 @@ export default function ProfileScreen() {
       edges={["top"]}
       style={{ flex: 1, backgroundColor: colors.background }}
     >
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView ref={scroll} contentContainerStyle={styles.content}>
         <Text
           accessibilityRole="header"
           style={[styles.title, { color: colors.text }]}
@@ -107,7 +121,7 @@ export default function ProfileScreen() {
             <Pressable
               key={item.label}
               accessibilityRole="button"
-              onPress={() => router.push(item.href)}
+              onPress={item.open}
               style={[
                 styles.menuRow,
                 index < menu.length - 1 && {

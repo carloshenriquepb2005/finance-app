@@ -11,7 +11,12 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../theme/theme-provider";
 import { radius, spacing, touch, typography } from "../theme/tokens";
 
-type ToastOptions = { actionLabel?: string; onAction?: () => void };
+type ToastOptions = {
+  actionLabel?: string;
+  onAction?: () => void;
+  durationMs?: number;
+};
+const DEFAULT_DURATION_MS = 6000;
 type ToastState = ({ message: string } & ToastOptions) | null;
 const ToastContext = createContext<
   ((message: string, options?: ToastOptions) => void) | null
@@ -25,7 +30,10 @@ export function ToastProvider({ children }: PropsWithChildren) {
   const show = useCallback((message: string, options?: ToastOptions) => {
     if (timer.current) clearTimeout(timer.current);
     setToast({ message, ...options });
-    timer.current = setTimeout(() => setToast(null), 6000);
+    timer.current = setTimeout(
+      () => setToast(null),
+      options?.durationMs ?? DEFAULT_DURATION_MS,
+    );
   }, []);
   const value = useMemo(() => show, [show]);
   return (

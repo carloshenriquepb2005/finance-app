@@ -5,7 +5,8 @@ import { common } from "../i18n/common";
 import { entry } from "../i18n/entry";
 import { sheet as copy } from "../i18n/sheet";
 import type { CategoryItem } from "../services/family";
-import type { SheetKind, SheetRow } from "../services/finance";
+import type { Draft } from "../services/entries";
+import { isTransferKind, type SheetRow } from "../services/finance";
 import { useTheme } from "../theme/theme-provider";
 import { radius, spacing, touch, typography } from "../theme/tokens";
 import { formatCurrency, MONEY_MAX_TEXT, subtractMoney, sumMoney } from "../utils/currency";
@@ -18,50 +19,6 @@ import { DESCRIPTION_MAX_LENGTH } from "../constants/limits";
 import { Segmented } from "./segmented";
 import { Stepper } from "./stepper";
 import { Button, DescriptionField } from "./ui";
-
-/** Everything the editor needs to save one line, whatever its kind. */
-export type Draft = {
-  key: string;
-  id?: string;
-  kind: SheetKind;
-  description: string;
-  /** Card purchases: the whole purchase, not one installment. */
-  amount: string;
-  date: string;
-  categoryId?: string;
-  status: "PAID" | "PENDING";
-  /** "Vou pagar": the day the person plans to pay. */
-  dueDate?: string;
-  accountId?: string;
-  creditCardId?: string;
-  installments: number;
-  purchaseId?: string;
-  transferGroupId?: string;
-  readOnly: boolean;
-  locked: boolean;
-};
-
-export function draftFromRow(row: SheetRow): Draft {
-  const purchase = row.purchase;
-  return {
-    key: row.id,
-    id: row.id,
-    kind: row.kind,
-    description: purchase?.description ?? row.description,
-    amount: purchase?.totalAmount ?? row.amount,
-    date: purchase?.purchaseDate ?? row.date,
-    categoryId: row.categoryId ?? undefined,
-    status: row.status === "PENDING" ? "PENDING" : "PAID",
-    dueDate: row.dueDate ?? undefined,
-    accountId: row.accountId ?? undefined,
-    creditCardId: row.creditCardId ?? undefined,
-    installments: purchase?.installmentCount ?? 1,
-    purchaseId: purchase?.id,
-    transferGroupId: row.transferGroupId ?? undefined,
-    readOnly: !row.editable,
-    locked: row.locked,
-  };
-}
 
 export type RowState = "saving" | "saved" | "error" | undefined;
 
@@ -93,6 +50,14 @@ function StateLabel({ state }: { state: RowState }) {
   );
 }
 
+/** "Itaú → Nubank"; savings without an origin only say where they went. */
+export function transferLabel(row: SheetRow) {
+  if (!isTransferKind(row.kind)) return null;
+  if (row.fromAccountName && row.toAccountName)
+    return `${row.fromAccountName} → ${row.toAccountName}`;
+  return row.toAccountName ? copy.savedInto(row.toAccountName) : row.fromAccountName;
+}
+
 export function Totals({ rows }: { rows: Record<string, SheetRow[]> }) {
   const { colors } = useTheme();
   const income = sumMoney((rows.incomes ?? []).map((row) => row.amount));
@@ -102,7 +67,11 @@ export function Totals({ rows }: { rows: Record<string, SheetRow[]> }) {
     ),
   );
   const saved = sumMoney((rows.savings ?? []).map((row) => row.amount));
-  const left = subtractMoney(income, expense, saved);
+  // Savings that did not leave an account do not reduce what is left.
+  const taken = sumMoney(
+    (rows.savings ?? []).filter((row) => !row.external).map((row) => row.amount),
+  );
+  const left = subtractMoney(income, expense, taken);
   const tiles: { label: string; value: string; color: string }[] = [
     { label: copy.totals.income, value: income, color: colors.success },
     { label: copy.totals.expense, value: expense, color: colors.danger },
@@ -194,10 +163,11 @@ export function RowCard({
 }) {
   const { colors } = useTheme();
   const locked = !row.editable || row.locked;
+  const accounts = transferLabel(row);
   const color =
     row.kind === "INCOME"
       ? colors.success
-      : row.kind === "SAVING"
+      : isTransferKind(row.kind)
         ? colors.primary
         : colors.text;
   return (
@@ -216,10 +186,12 @@ export function RowCard({
           numberOfLines={2}
           style={{ color: colors.text, fontWeight: "700", fontSize: typography.body }}
         >
-          {row.description}
+          {row.kind === "TRANSFER" && accounts ? accounts : row.description}
         </Text>
         <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
           {formatDay(row.date)}
+          {row.kind === "TRANSFER" ? ` · ${row.description}` : accounts ? ` · ${accounts}` : ""}
+          {row.external ? ` · ${copy.externalSaving}` : ""}
           {row.categoryName ? ` · ${row.categoryName}` : ""}
           {row.status === "PENDING"
             ? ` · ${row.dueDate ? copy.payOn(formatDay(row.dueDate)) : copy.paidNo}`
@@ -365,7 +337,8 @@ export function RowTable({
   const readOnly = draft.readOnly || draft.locked;
   const multi = draft.installments > 1;
   const card = draft.kind === "CARD_PURCHASE";
-  const saving = draft.kind === "SAVING";
+  const saving = isTransferKind(draft.kind);
+  const middle = (row && transferLabel(row)) ?? row?.categoryName;
   return (
     <View
       style={[styles.tableRow, { borderBottomColor: colors.border }]}
@@ -398,8 +371,8 @@ export function RowTable({
         disabled={draft.readOnly}
         style={[styles.catCell, { borderColor: colors.border }]}
       >
-        <Text numberOfLines={1} style={{ color: row?.categoryName ? colors.text : colors.textMuted, fontSize: typography.label }}>
-          {row?.categoryName ?? entry.noCategory}
+        <Text numberOfLines={1} style={{ color: middle ? colors.text : colors.textMuted, fontSize: typography.label }}>
+          {middle ?? entry.noCategory}
         </Text>
       </Pressable>
       <MoneyCell
@@ -476,7 +449,7 @@ export function EditSheet({
   }
   if (!local) return null;
   const card = local.kind === "CARD_PURCHASE";
-  const saving = local.kind === "SAVING";
+  const saving = isTransferKind(local.kind);
   const disabled = local.readOnly || local.locked;
   const type = local.kind === "INCOME" ? "INCOME" : "EXPENSE";
   const valid =
@@ -517,10 +490,11 @@ export function EditSheet({
           size="normal"
           label={card ? "Valor total" : common.value}
           value={local.amount}
+          editable={!disabled}
           onChange={(amount) => setLocal({ ...local, amount })}
         />
         <DescriptionField
-          label={entry.description}
+          label={saving ? entry.savingDescription : entry.description}
           value={local.description}
           editable={!disabled}
           onChangeText={(description) => setLocal({ ...local, description })}

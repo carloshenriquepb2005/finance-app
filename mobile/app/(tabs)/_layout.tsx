@@ -13,7 +13,10 @@ import { PaymentConfirmations } from "../../src/components/payment-confirmations
 import { PendingInviteDialog } from "../../src/components/pending-invite";
 import { layout, typography } from "../../src/theme/tokens";
 import { useTheme } from "../../src/theme/theme-provider";
+import { localMonth } from "../../src/utils/date";
+import { resetTabOrigin } from "../../src/utils/navigation";
 import { sheetHome } from "../../src/utils/sheet-home";
+import { useStatement } from "../../src/utils/statement";
 
 export default function TabsLayout() {
   const { colors } = useTheme();
@@ -129,6 +132,16 @@ export default function TabsLayout() {
         />
         <Tabs.Screen
           name="transactions"
+          listeners={({ navigation }) => ({
+            // Opened from the desktop sidebar: a clean list, with no origin.
+            tabPress: () => {
+              if (navigation.isFocused()) return;
+              resetTabOrigin("transactions");
+              useStatement
+                .getState()
+                .set({ filters: {}, search: "", month: localMonth() });
+            },
+          })}
           options={{
             title: nav.tabs.search,
             href: onlyDesktop,
@@ -137,6 +150,7 @@ export default function TabsLayout() {
         />
         <Tabs.Screen
           name="planning"
+          listeners={{ tabPress: () => resetTabOrigin("planning") }}
           options={{
             title: nav.tabs.planning,
             href: onlyDesktop,
@@ -145,6 +159,7 @@ export default function TabsLayout() {
         />
         <Tabs.Screen
           name="cards"
+          listeners={{ tabPress: () => resetTabOrigin("cards") }}
           options={{
             title: nav.tabs.cards,
             href: onlyDesktop,

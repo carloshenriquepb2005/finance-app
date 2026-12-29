@@ -25,6 +25,7 @@ export type Line = {
 export function LineEditor({
   line,
   index,
+  label,
   placeholder,
   categories,
   withInstallments,
@@ -36,6 +37,7 @@ export function LineEditor({
 }: {
   line: Line;
   index: number;
+  label: string;
   placeholder: string;
   categories: CategoryItem[];
   withInstallments?: boolean;
@@ -87,7 +89,7 @@ export function LineEditor({
         </Text>
       ) : null}
       <DescriptionField
-        label={placeholder}
+        label={label}
         value={line.description}
         onChangeText={(description) => onChange({ description })}
         placeholder={placeholder}

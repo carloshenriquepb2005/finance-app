@@ -122,10 +122,14 @@ describe('who can read what', () => {
     const shares = [
       { account: null, creditCard: { id: 'nubank', userId: 'mae' } },
     ];
-    const service = new TransactionsService({
-      ...db({ role: 'MEMBER', shares }),
-      transaction: { findMany },
-    } as never);
+    const service = new TransactionsService(
+      {
+        ...db({ role: 'MEMBER', shares }),
+        transaction: { findMany },
+      } as never,
+      {} as never,
+      {} as never,
+    );
     await service.list('filho', { scope: 'family', ownerId: 'mae' });
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -146,10 +150,14 @@ describe('who can read what', () => {
 
   it('an admin cannot change rows of other members', async () => {
     const findFirst = jest.fn().mockResolvedValue(null);
-    const service = new TransactionsService({
-      ...db({ role: 'ADMIN' }),
-      transaction: { findFirst },
-    } as never);
+    const service = new TransactionsService(
+      {
+        ...db({ role: 'ADMIN' }),
+        transaction: { findFirst },
+      } as never,
+      {} as never,
+      {} as never,
+    );
     await expect(service.remove('mae', 'do-filho')).rejects.toBeInstanceOf(
       NotFoundException,
     );

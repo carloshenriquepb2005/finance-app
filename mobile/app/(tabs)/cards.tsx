@@ -24,7 +24,10 @@ import { invalidateFinance } from "../../src/services/finance";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
 import { common } from "../../src/i18n/common";
+import { statement } from "../../src/i18n/statement";
 import { spacing } from "../../src/theme/tokens";
+import { backFromTab } from "../../src/utils/navigation";
+import { useTabBack } from "../../src/utils/use-back";
 import { formatCurrency } from "../../src/utils/currency";
 
 const t = copy.cards;
@@ -113,14 +116,16 @@ function Details({ id, own }: { id: string; own: boolean }) {
 export default function CardsScreen() {
   const { colors } = useTheme();
   const [open, setOpen] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [editing, setEditing] = useState<CardItem>();
+  useTabBack("cards");
   const mine = useCards("mine");
   // Own cards (shared or not) plus the ones family members shared with me.
   const postable = usePostable();
   const ownIds = new Set((mine.data ?? []).map((card) => card.id));
   const cards: CardItem[] = postable.cards;
   return (
-    <Screen title={t.title} back="/(tabs)/profile">
+    <Screen title={t.title} onBack={() => backFromTab("cards")}>
       <ErrorText error={mine.error} />
       {mine.isLoading ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
@@ -152,13 +157,30 @@ export default function CardsScreen() {
           {open === card.id ? (
             <Details id={card.id} own={ownIds.has(card.id)} />
           ) : null}
+          {ownIds.has(card.id) ? (
+            <Button
+              variant="soft"
+              label={statement.editCard}
+              onPress={() => {
+                setEditing(card);
+                setSheetOpen(true);
+              }}
+            />
+          ) : null}
         </Card>
       ))}
-      <Button label={t.add} variant="soft" onPress={() => setAdding(true)} />
+      <Button
+        label={t.add}
+        onPress={() => {
+          setEditing(undefined);
+          setSheetOpen(true);
+        }}
+      />
       <CreateResourceSheet
-        visible={adding}
+        visible={sheetOpen}
         kinds={["CARD"]}
-        onClose={() => setAdding(false)}
+        editing={editing ? { kind: "card", card: editing } : undefined}
+        onClose={() => setSheetOpen(false)}
       />
     </Screen>
   );

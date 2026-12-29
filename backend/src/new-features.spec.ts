@@ -396,6 +396,7 @@ describe('monthly sheet', () => {
       income: '3000.1000',
       expense: '50.3000',
       saved: '200.0000',
+      savedExternal: '0.0000',
       remaining: '2749.8000',
     });
     const where = callArg<{ where: object }>(
@@ -409,9 +410,13 @@ describe('monthly sheet', () => {
 describe('"Vou pagar" confirmations', () => {
   it("lists only the caller's pending entries whose day has come", async () => {
     const findMany = jest.fn().mockResolvedValue([]);
-    const service = new TransactionsService({
-      transaction: { findMany },
-    } as never);
+    const service = new TransactionsService(
+      {
+        transaction: { findMany },
+      } as never,
+      {} as never,
+      {} as never,
+    );
     await service.awaitingConfirmation('u', '2026-12-24');
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -426,7 +431,11 @@ describe('"Vou pagar" confirmations', () => {
   });
 
   it('refuses an impossible date', () => {
-    const service = new TransactionsService({} as never);
+    const service = new TransactionsService(
+      {} as never,
+      {} as never,
+      {} as never,
+    );
     expect(() => service.awaitingConfirmation('u', '2026-02-31')).toThrow(
       BadRequestException,
     );

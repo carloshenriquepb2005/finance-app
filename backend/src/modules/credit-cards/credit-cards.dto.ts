@@ -32,6 +32,7 @@ export class CreateCreditCardDto {
   @ApiProperty() @IsInt() @Min(1) @Max(31) dueDay!: number;
   @ApiPropertyOptional() @IsOptional() @IsHexColor() color?: string;
 }
+export class UpdateCreditCardDto extends PartialType(CreateCreditCardDto) {}
 export class CreateInstallmentPurchaseDto {
   @ApiProperty() @IsUUID() categoryId!: string;
   @ApiProperty({ maxLength: 150 })

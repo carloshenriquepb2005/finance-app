@@ -52,6 +52,10 @@ export class AccountsController {
   }
 
   @Patch(':id')
+  @ApiOperation({
+    summary:
+      'Edit an owned account; a new initialBalance moves the current balance by the difference',
+  })
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,

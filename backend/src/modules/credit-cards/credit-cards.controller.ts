@@ -20,6 +20,7 @@ import {
   CreateCreditCardDto,
   CreateInstallmentPurchaseDto,
   PayInvoiceDto,
+  UpdateCreditCardDto,
   UpdateInstallmentPurchaseDto,
 } from './credit-cards.dto.js';
 
@@ -46,6 +47,18 @@ export class CreditCardsController {
     @Body() dto: CreateCreditCardDto,
   ) {
     return this.service.create(user.id, dto);
+  }
+  @Patch(':id')
+  @ApiOperation({
+    summary:
+      'Edit an owned card; new closing and due days apply to future invoices',
+  })
+  update(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCreditCardDto,
+  ) {
+    return this.service.update(user.id, id, dto);
   }
   @Post(':id/purchases')
   @ApiOperation({

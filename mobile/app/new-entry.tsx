@@ -3,25 +3,22 @@ import * as Haptics from "expo-haptics";
 import { useLocalSearchParams } from "expo-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CategoryPicker } from "../src/components/category-picker";
 import { DateField } from "../src/components/date-field";
+import { FormScroll } from "../src/components/keyboard";
 import { MoneyInput } from "../src/components/money-input";
 import { PaymentPicker } from "../src/components/payment-picker";
 import { Segmented } from "../src/components/segmented";
 import { Stepper } from "../src/components/stepper";
 import { useToast } from "../src/components/toast";
-import { Button, DescriptionField, ErrorText } from "../src/components/ui";
-import { SAVINGS_KINDS, SPEND_KINDS } from "../src/components/create-resource-sheet";
+import { Button, DescriptionField, ErrorText, ToggleRow } from "../src/components/ui";
+import {
+  ACCOUNT_KINDS,
+  SAVINGS_KINDS,
+  SPEND_KINDS,
+} from "../src/components/create-resource-sheet";
 import { common } from "../src/i18n/common";
 import { entry } from "../src/i18n/entry";
 import { api } from "../src/services/api";
@@ -41,9 +38,9 @@ import { layout, spacing, touch, typography } from "../src/theme/tokens";
 import { isRealDate, localDate } from "../src/utils/date";
 import { goBackOr } from "../src/utils/navigation";
 
-type Kind = "EXPENSE" | "INCOME" | "SAVING";
-const isKind = (value: unknown): value is Kind =>
-  value === "EXPENSE" || value === "INCOME" || value === "SAVING";
+type Kind = "EXPENSE" | "INCOME" | "SAVING" | "TRANSFER";
+const KINDS: Kind[] = ["EXPENSE", "INCOME", "SAVING", "TRANSFER"];
+const isKind = (value: unknown): value is Kind => KINDS.includes(value as Kind);
 
 type Undo = () => Promise<unknown>;
 
@@ -63,6 +60,10 @@ export default function AddScreen() {
   const [payment, setPayment] = useState<PaymentChoice | null>(null);
   const [installments, setInstallments] = useState(1);
   const [savingTo, setSavingTo] = useState<string>();
+  /** Off until the person says the money left one of their accounts. */
+  const [savingHasSource, setSavingHasSource] = useState(false);
+  const [source, setSource] = useState<string>();
+  const [transferTo, setTransferTo] = useState<string>();
   /** "Vou pagar": the day the person plans to pay (and gets reminded). */
   const [payOn, setPayOn] = useState(localDate());
   const accounts = useAccounts("mine");
@@ -75,54 +76,66 @@ export default function AddScreen() {
   const cardList = postable.cards;
   const savingsAccounts = ownAccounts.filter(isSavingsAccount);
   const spendAccounts = ownAccounts.filter((item) => !isSavingsAccount(item));
-  const available = kind === "SAVING" ? spendAccounts : accountList;
+  /** Money that only changes account: nothing is earned or spent. */
+  const moves = kind === "SAVING" || kind === "TRANSFER";
+  const targets = ownAccounts.filter((item) => item.id !== source);
+  const target = targets.find((item) => item.id === transferTo);
+  const sourceAccount = ownAccounts.find((item) => item.id === source);
+  const becomesSaving = Boolean(
+    target && isSavingsAccount(target) && sourceAccount && !isSavingsAccount(sourceAccount),
+  );
   const typed = (categories.data ?? []).filter(
     (item) => item.type === (kind === "INCOME" ? "INCOME" : "EXPENSE"),
   );
 
   // Starts on the way the person paid last time, or on the first account.
   useEffect(() => {
-    if (payment || !accountList.length) return;
+    if (payment || moves || !accountList.length) return;
     void loadLastPayment().then((last) => {
       const valid =
         last &&
         (last.kind === "account"
-          ? available.some((item) => item.id === last.id)
-          : cardList.some((item) => item.id === last.id));
+          ? accountList.some((item) => item.id === last.id)
+          : kind === "EXPENSE" && cardList.some((item) => item.id === last.id));
       setPayment(
-        valid ? last : { kind: "account", id: available[0]?.id ?? "" },
+        valid ? last : { kind: "account", id: accountList[0]?.id ?? "" },
       );
     });
-  }, [accountList, available, cardList, payment]);
+  }, [accountList, cardList, kind, moves, payment]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- pick a default once the data arrives
     if (!savingTo && savingsAccounts[0]) setSavingTo(savingsAccounts[0].id);
   }, [savingTo, savingsAccounts]);
 
   const useCard = kind === "EXPENSE" && payment?.kind === "card";
-  const pending = kind !== "SAVING" && !useCard && paid === "PENDING";
+  const pending = !moves && !useCard && paid === "PENDING";
   const validDate = isRealDate(date) && (!pending || isRealDate(payOn));
   const numeric = Number(amount) > 0;
   const valid =
     numeric &&
     validDate &&
     (kind === "SAVING"
-      ? Boolean(payment?.kind === "account" && payment.id && savingTo)
-      : description.trim().length >= 2 &&
-        Boolean(payment?.id) &&
-        (!useCard || Boolean(categoryId)));
+      ? Boolean(savingTo) && (!savingHasSource || Boolean(source))
+      : kind === "TRANSFER"
+        ? Boolean(source && target)
+        : description.trim().length >= 2 &&
+          Boolean(payment?.id) &&
+          (!useCard || Boolean(categoryId)));
 
   const save = useMutation({
     mutationFn: async (): Promise<Undo> => {
       if (demoMode) return () => Promise.resolve();
-      if (kind === "SAVING") {
+      if (moves) {
+        const saving = kind === "SAVING";
         const result = await api<{ id: string }>("/transfers", {
           method: "POST",
           body: JSON.stringify({
-            sourceAccountId: payment?.id,
-            destinationAccountId: savingTo,
+            // Without an origin the money only adds up to what was saved.
+            sourceAccountId: saving && !savingHasSource ? undefined : source,
+            destinationAccountId: saving ? savingTo : transferTo,
             amount,
-            description: description.trim() || entry.savingsName,
+            description:
+              description.trim() || (saving ? entry.savingsName : entry.transferName),
             transactionDate: date,
           }),
         });
@@ -176,7 +189,7 @@ export default function AddScreen() {
     save.mutate(undefined, {
       onSuccess: async (undo) => {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        if (payment) rememberPayment(payment);
+        if (payment && !moves) rememberPayment(payment);
         if (categoryId) void rememberCategory(categoryId);
         await invalidateFinance(client);
         toast(entry.saved[kind], {
@@ -195,13 +208,10 @@ export default function AddScreen() {
       },
     });
 
-  const noAccount = !postable.isLoading && !accountList.length;
+  const noAccount = !moves && !postable.isLoading && !accountList.length;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={{ flex: 1 }}
-      >
+      <View style={{ flex: 1 }}>
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
@@ -223,25 +233,24 @@ export default function AddScreen() {
           </Text>
           <View style={{ width: touch.min }} />
         </View>
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.content}
-        >
-          <Segmented
-            label={entry.titles[kind]}
-            value={kind}
-            onChange={(next) => {
-              setKind(next);
-              setCategoryId(undefined);
-              if (next !== "EXPENSE" && payment?.kind === "card")
-                setPayment(null);
-            }}
-            options={[
-              { value: "EXPENSE", label: "Gasto", tone: "danger" },
-              { value: "INCOME", label: "Entrada", tone: "success" },
-              { value: "SAVING", label: "Guardei" },
-            ]}
-          />
+        <FormScroll contentContainerStyle={styles.content}>
+          {kind === "TRANSFER" ? null : (
+            <Segmented
+              label={entry.titles[kind]}
+              value={kind}
+              onChange={(next) => {
+                setKind(next);
+                setCategoryId(undefined);
+                if (next !== "EXPENSE" && payment?.kind === "card")
+                  setPayment(null);
+              }}
+              options={[
+                { value: "EXPENSE", label: "Gasto", tone: "danger" },
+                { value: "INCOME", label: "Entrada", tone: "success" },
+                { value: "SAVING", label: "Guardei" },
+              ]}
+            />
+          )}
           {noAccount ? (
             <Text style={{ color: colors.text, fontSize: typography.body }}>
               {entry.needAccount}
@@ -254,22 +263,13 @@ export default function AddScreen() {
             autoFocus
           />
           <DescriptionField
-            label={kind === "SAVING" ? entry.descriptionPlaceholder.SAVING : entry.description}
+            label={moves ? entry.savingDescription : entry.description}
             value={description}
             onChangeText={setDescription}
             placeholder={entry.descriptionPlaceholder[kind]}
           />
           {kind === "SAVING" ? (
             <>
-              <PaymentPicker
-                label={entry.savingFrom}
-                accounts={spendAccounts}
-                cards={[]}
-                allowCards={false}
-                creatable={SPEND_KINDS}
-                value={payment}
-                onChange={setPayment}
-              />
               {savingsAccounts.length ? null : (
                 <Text style={{ color: colors.text, fontSize: typography.body }}>
                   {entry.noSavings}
@@ -284,6 +284,52 @@ export default function AddScreen() {
                 value={savingTo ? { kind: "account", id: savingTo } : null}
                 onChange={(choice) => setSavingTo(choice.id)}
               />
+              <ToggleRow
+                label={entry.savingHasSource}
+                hint={entry.savingHasSourceHint}
+                value={savingHasSource}
+                onChange={setSavingHasSource}
+              />
+              {savingHasSource ? (
+                <PaymentPicker
+                  label={entry.savingFrom}
+                  accounts={spendAccounts}
+                  cards={[]}
+                  allowCards={false}
+                  creatable={SPEND_KINDS}
+                  value={source ? { kind: "account", id: source } : null}
+                  onChange={(choice) => setSource(choice.id)}
+                />
+              ) : null}
+            </>
+          ) : kind === "TRANSFER" ? (
+            <>
+              {accounts.data && ownAccounts.length < 2 ? (
+                <Text style={{ color: colors.text, fontSize: typography.body }}>
+                  {entry.needTwoAccounts}
+                </Text>
+              ) : null}
+              <PaymentPicker
+                label={entry.transferFrom}
+                accounts={ownAccounts}
+                cards={[]}
+                allowCards={false}
+                creatable={ACCOUNT_KINDS}
+                value={source ? { kind: "account", id: source } : null}
+                onChange={(choice) => setSource(choice.id)}
+              />
+              <PaymentPicker
+                label={entry.transferTo}
+                accounts={targets}
+                cards={[]}
+                allowCards={false}
+                creatable={ACCOUNT_KINDS}
+                value={target ? { kind: "account", id: target.id } : null}
+                onChange={(choice) => setTransferTo(choice.id)}
+              />
+              <Text style={{ color: becomesSaving ? colors.primary : colors.textMuted, fontSize: typography.label }}>
+                {becomesSaving ? entry.transferToSavings : entry.transferNeutral}
+              </Text>
             </>
           ) : (
             <>
@@ -322,7 +368,7 @@ export default function AddScreen() {
             </>
           )}
           <DateField value={date} onChange={setDate} />
-          {kind !== "SAVING" && !useCard ? (
+          {!moves && !useCard ? (
             <Segmented
               label={entry.status}
               value={paid}
@@ -343,7 +389,7 @@ export default function AddScreen() {
             />
           ) : null}
           <ErrorText error={save.error} />
-        </ScrollView>
+        </FormScroll>
         <View
           style={[
             styles.footer,
@@ -364,7 +410,7 @@ export default function AddScreen() {
             />
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

@@ -28,6 +28,19 @@ export const typography = {
 export const touch = { min: 48, chip: 44 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, xl: 20, pill: 999 } as const;
 
+/** Balance cards: the account's own color, darkened so white text is readable. */
+export const balanceCard = {
+  shade: "rgba(0,0,0,0.3)",
+  text: "#FFFFFF",
+  textMuted: "rgba(255,255,255,0.82)",
+  negative: "#FFC4C6",
+  height: 172,
+  /** On wide screens the card stops growing here. */
+  maxWidth: 380,
+  /** How much of each following card shows on the right. */
+  peek: 20,
+} as const;
+
 export const lightColors = {
   primary: "#5B5CE2",
   onPrimary: "#FFFFFF",

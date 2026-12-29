@@ -33,3 +33,17 @@ export function CalendarDate(options?: ValidationOptions): PropertyDecorator {
     });
   };
 }
+
+/**
+ * Calendar day in São Paulo, as the UTC midnight used by date columns: in the
+ * evening UTC is already tomorrow (and, on the 31st, already next month).
+ */
+export function brazilianDay(moment: Date = new Date()) {
+  const day = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(moment);
+  return new Date(`${day}T00:00:00.000Z`);
+}

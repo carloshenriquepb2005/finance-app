@@ -1,17 +1,37 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
+  TransactionStatus,
+  TransactionType,
+  TransferDirection,
+} from '../../generated/prisma/enums.js';
+import {
   accountAccessWhere,
   readAccess,
   type ViewScope,
 } from '../../common/access/access.js';
+import { brazilianDay } from '../../common/validation/calendar-date.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CreateAccountDto } from './dto/create-account.dto.js';
 import type { UpdateAccountDto } from './dto/update-account.dto.js';
+
+const OPENING_BALANCE_NAME = 'Saldo inicial';
+
+
+/** The line amount is never negative: the direction carries the sign. */
+function openingBalanceValue(initialBalance: Prisma.Decimal) {
+  return {
+    amount: initialBalance.abs(),
+    transferDirection: initialBalance.isNegative()
+      ? TransferDirection.DEBIT
+      : TransferDirection.CREDIT,
+  };
+}
 
 @Injectable()
 export class AccountsService {
@@ -65,6 +85,7 @@ export class AccountsService {
           currentBalance: initialBalance,
         },
       });
+      await this.createOpeningBalance(tx, account);
       await tx.auditEvent.create({
         data: {
           userId,
@@ -77,16 +98,81 @@ export class AccountsService {
     });
   }
 
+  /**
+   * Changing the opening balance moves the current balance by the difference
+   * and rewrites the statement line, all in one database transaction. The
+   * account only changes if it still holds the opening balance read here, so
+   * two edits at once cannot apply the difference twice.
+   */
   async update(userId: string, id: string, dto: UpdateAccountDto) {
-    await this.get(userId, id);
-    const safe = { ...dto };
-    delete safe.initialBalance;
-    const result = await this.prisma.account.updateMany({
-      where: { id, userId },
-      data: safe,
+    const { initialBalance: typed, ...details } = dto;
+    return this.prisma.$transaction(async (tx) => {
+      const account = await tx.account.findFirst({ where: { id, userId } });
+      if (!account) throw new NotFoundException('Conta não encontrada.');
+      const initialBalance = !typed
+        ? account.initialBalance
+        : new Prisma.Decimal(typed);
+      const delta = initialBalance.minus(account.initialBalance);
+      const changed = await tx.account.updateMany({
+        where: { id, userId, initialBalance: account.initialBalance },
+        data: {
+          ...details,
+          initialBalance,
+          currentBalance: { increment: delta },
+        },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException(
+          'Esta conta mudou enquanto você editava. Tente de novo.',
+        );
+      if (!delta.isZero()) {
+        const line = await tx.transaction.updateMany({
+          where: {
+            userId,
+            accountId: id,
+            type: TransactionType.OPENING_BALANCE,
+          },
+          data: openingBalanceValue(initialBalance),
+        });
+        if (!line.count)
+          await this.createOpeningBalance(tx, { ...account, initialBalance });
+      }
+      await tx.auditEvent.create({
+        data: {
+          userId,
+          event: 'ACCOUNT_UPDATED',
+          entityType: 'Account',
+          entityId: id,
+        },
+      });
+      return tx.account.findFirstOrThrow({ where: { id, userId } });
     });
-    if (!result.count) throw new NotFoundException('Conta não encontrada.');
-    return this.get(userId, id);
+  }
+
+  /** The first line of the account's statement. It has no origin. */
+  private createOpeningBalance(
+    tx: Prisma.TransactionClient,
+    account: {
+      id: string;
+      userId: string;
+      initialBalance: Prisma.Decimal;
+      createdAt: Date;
+    },
+  ) {
+    return tx.transaction.create({
+      data: {
+        userId: account.userId,
+        accountId: account.id,
+        type: TransactionType.OPENING_BALANCE,
+        ...openingBalanceValue(account.initialBalance),
+        description: OPENING_BALANCE_NAME,
+
+        transactionDate: brazilianDay(account.createdAt),
+        status: TransactionStatus.PAID,
+        paidAt: account.createdAt,
+        createdAt: account.createdAt,
+      },
+    });
   }
 
   async deactivate(userId: string, id: string) {

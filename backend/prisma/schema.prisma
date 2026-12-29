@@ -21,6 +21,8 @@ enum TransactionType {
   INCOME
   EXPENSE
   TRANSFER
+  /// One per account (partial unique index in SQL); mirrors `initialBalance`.
+  OPENING_BALANCE
 }
 
 enum TransactionStatus {

@@ -21,6 +21,7 @@ export async function invalidateFinance(client: QueryClient) {
       "budgets",
       "sheet",
       "statement-imports",
+      "transaction",
     ].map((key) => client.invalidateQueries({ queryKey: [key] })),
   );
 }
@@ -33,9 +34,12 @@ export type NewAccountType = "CHECKING" | "SAVINGS" | "INVESTMENT" | "CASH";
 export type NewAccount = {
   name: string;
   type: NewAccountType;
-  /** Decimal string ("1500.00"), never a float. */
+  institution?: string;
+  /** Decimal string ("1500.00", or "-150.00" when overdrawn), never a float. */
   initialBalance: string;
 };
+/** Accounts created elsewhere may have a type the app does not offer. */
+export type AccountEdit = Omit<NewAccount, "type"> & { type: string };
 export type NewCard = {
   name: string;
   lastFourDigits?: string;
@@ -63,8 +67,46 @@ export function useCreateAccount() {
         body: JSON.stringify({
           name: input.name.trim(),
           type: input.type,
-          initialBalance: input.initialBalance || "0.00",
+          institution: input.institution?.trim() || undefined,
+          initialBalance: input.initialBalance,
           ...ACCOUNT_LOOK[input.type],
+        }),
+      }),
+    onSuccess: () => invalidateFinance(client),
+  });
+}
+
+/** Changes an account; a new opening balance moves the current one by the difference. */
+export function useUpdateAccount() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: AccountEdit & { id: string }) =>
+      api<Created>(`/accounts/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: input.name.trim(),
+          type: input.type,
+          institution: input.institution?.trim() ?? "",
+          initialBalance: input.initialBalance,
+        }),
+      }),
+    onSuccess: () => invalidateFinance(client),
+  });
+}
+
+/** Changes a card; invoices that already exist keep their dates. */
+export function useUpdateCard() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: NewCard & { id: string }) =>
+      api<Created>(`/credit-cards/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: input.name.trim(),
+          lastFourDigits: input.lastFourDigits || null,
+          limit: input.limit,
+          closingDay: input.closingDay,
+          dueDay: input.dueDay,
         }),
       }),
     onSuccess: () => invalidateFinance(client),
@@ -90,7 +132,15 @@ export function useCreateCard() {
   });
 }
 
-export type SheetKind = "INCOME" | "EXPENSE" | "CARD_PURCHASE" | "SAVING";
+export type SheetKind =
+  | "INCOME"
+  | "EXPENSE"
+  | "CARD_PURCHASE"
+  | "SAVING"
+  | "TRANSFER";
+/** Both change two balances (or one, for savings without an origin) at once. */
+export const isTransferKind = (kind: SheetKind) =>
+  kind === "SAVING" || kind === "TRANSFER";
 export type SheetRow = {
   id: string;
   kind: SheetKind;
@@ -118,6 +168,11 @@ export type SheetRow = {
     purchaseDate: string;
   };
   transferGroupId: string | null;
+  /** Savings and transfers: both accounts, when the person may see them. */
+  fromAccountName?: string | null;
+  toAccountName?: string | null;
+  /** Savings that did not leave an account: they do not reduce "Sobrou". */
+  external?: boolean;
   locked: boolean;
 };
 export type SheetCard = {
@@ -145,7 +200,15 @@ export type Sheet = {
   accountRows: SheetRow[];
   cardRows: SheetRow[];
   savings: SheetRow[];
-  totals: { income: string; expense: string; saved: string; remaining: string };
+  /** Between accounts, without being savings: outside every total. */
+  transfers: SheetRow[];
+  totals: {
+    income: string;
+    expense: string;
+    saved: string;
+    savedExternal: string;
+    remaining: string;
+  };
 };
 
 const emptySheet = (month: string): Sheet => ({
@@ -157,7 +220,8 @@ const emptySheet = (month: string): Sheet => ({
   accountRows: [],
   cardRows: [],
   savings: [],
-  totals: { income: "0", expense: "0", saved: "0", remaining: "0" },
+  transfers: [],
+  totals: { income: "0", expense: "0", saved: "0", savedExternal: "0", remaining: "0" },
 });
 
 export function useSheet(month: string, scope: Scope) {
@@ -194,7 +258,8 @@ export type BatchItem =
     }
   | {
       kind: "SAVING";
-      sourceAccountId: string;
+      /** Left out when the money did not leave one of the person's accounts. */
+      sourceAccountId?: string;
       destinationAccountId: string;
       amount: string;
       transactionDate: string;

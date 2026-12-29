@@ -31,7 +31,11 @@ import { TransactionsService } from './transactions.service.js';
 export class TransactionsController {
   constructor(private readonly service: TransactionsService) {}
   @Get()
-  @ApiOperation({ summary: 'Search and cursor-paginate transactions' })
+  @ApiOperation({
+    summary: 'Search and cursor-paginate transactions',
+    description:
+      'With `from`, the last page also returns `previousMonth` ("YYYY-MM"): the closest earlier month with entries for the same filters, or null.',
+  })
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: TransactionQueryDto,
@@ -73,14 +77,24 @@ export class TransactionsController {
   ) {
     return this.service.duplicate(user.id, id);
   }
-  @Patch(':id') update(
+  @Patch(':id')
+  @ApiOperation({
+    summary:
+      'Edit an entry; for a transfer, changes amount, date, description or notes of all its halves',
+  })
+  update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTransactionDto,
   ) {
     return this.service.update(user.id, id, dto);
   }
-  @Delete(':id') remove(
+  @Delete(':id')
+  @ApiOperation({
+    summary:
+      'Delete any entry: a transfer goes with both halves, a card purchase with all its installments, and an invoice payment is undone',
+  })
+  remove(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
   ) {

@@ -2,18 +2,17 @@ import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ErrorState, LoadingState } from "../../src/components/screen-state";
 import { MoneyInput } from "../../src/components/money-input";
-import { confirmAction } from "../../src/components/ui";
+import { BottomSheet } from "../../src/components/bottom-sheet";
+import { Button, Chips, confirmAction, ErrorText, Field } from "../../src/components/ui";
 import { SurfaceCard } from "../../src/components/surface-card";
 import { demoBudgets, demoGoals } from "../../src/constants/demo";
 import { api } from "../../src/services/api";
@@ -24,6 +23,8 @@ import { radius, spacing } from "../../src/theme/tokens";
 import type { Budget, FinancialGoal } from "../../src/types/api";
 import { formatCurrency, parseMoneyInput } from "../../src/utils/currency";
 import { localMonth } from "../../src/utils/date";
+import { backFromTab } from "../../src/utils/navigation";
+import { useTabBack } from "../../src/utils/use-back";
 
 /** First day of the person's current month, recomputed on every render. */
 function monthStart() {
@@ -34,6 +35,7 @@ export default function PlanningScreen() {
   const { colors } = useTheme();
   const client = useQueryClient();
   const currentMonth = monthStart();
+  useTabBack("planning");
   const [modal, setModal] = useState<"budget" | "goal" | "contribution" | null>(
     null,
   );
@@ -133,7 +135,19 @@ export default function PlanningScreen() {
       style={{ flex: 1, backgroundColor: colors.background }}
     >
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.title, { color: colors.text }]}>Planejamento</Text>
+        <View style={styles.titleRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={common.back}
+            hitSlop={spacing.sm}
+            onPress={() => backFromTab("planning")}
+          >
+            <Ionicons name="arrow-back" size={24} color={colors.text} />
+          </Pressable>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
+            Planejamento
+          </Text>
+        </View>
         <Text style={[styles.subtitle, { color: colors.textMuted }]}>
           Transforme intenção em progresso.
         </Text>
@@ -301,109 +315,53 @@ export default function PlanningScreen() {
           })
         )}
       </ScrollView>
-      <Modal
+      <BottomSheet
         visible={modal !== null}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModal(null)}
+        title={
+          modal === "budget"
+            ? "Novo limite de gastos"
+            : modal === "goal"
+              ? "Nova meta"
+              : "Adicionar valor à meta"
+        }
+        onClose={() => setModal(null)}
+        footer={
+          <Button
+            label={mutation.isPending ? common.saving : common.save}
+            disabled={
+              mutation.isPending ||
+              !/[1-9]/.test(parseMoneyInput(amount)) ||
+              (modal === "budget" && !categoryId) ||
+              (modal === "goal" && name.trim().length < 2)
+            }
+            onPress={() => mutation.mutate()}
+          />
+        }
       >
-        <Pressable style={styles.backdrop} onPress={() => setModal(null)}>
-          <Pressable
-            style={[styles.modal, { backgroundColor: colors.surface }]}
-            onPress={() => undefined}
-          >
-            <Text style={[styles.modalTitle, { color: colors.text }]}>
-              {modal === "budget"
-                ? "Novo limite de gastos"
-                : modal === "goal"
-                  ? "Nova meta"
-                  : "Adicionar valor à meta"}
-            </Text>
-            {modal === "goal" ? (
-              <TextInput
-                accessibilityLabel="Nome da meta"
-                value={name}
-                onChangeText={setName}
-                placeholder="Nome da meta"
-                placeholderTextColor={colors.textMuted}
-                style={[
-                  styles.input,
-                  { color: colors.text, borderColor: colors.border },
-                ]}
-              />
-            ) : null}
-            {modal === "budget" ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.categoryOptions}
-              >
-                {(categories.data ?? [])
-                  .filter((item) => item.type === "EXPENSE")
-                  .map((item) => (
-                    <Pressable
-                      key={item.id}
-                      onPress={() => setCategoryId(item.id)}
-                      style={[
-                        styles.categoryChip,
-                        {
-                          borderColor:
-                            categoryId === item.id
-                              ? colors.primary
-                              : colors.border,
-                          backgroundColor:
-                            categoryId === item.id
-                              ? colors.primarySoft
-                              : "transparent",
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          color:
-                            categoryId === item.id
-                              ? colors.primary
-                              : colors.text,
-                        }}
-                      >
-                        {item.name}
-                      </Text>
-                    </Pressable>
-                  ))}
-              </ScrollView>
-            ) : null}
-            <MoneyInput size="normal" label="Valor" value={amount} onChange={setAmount} />
-            {mutation.error ? (
-              <Text style={{ color: colors.danger }}>
-                {mutation.error.message}
-              </Text>
-            ) : null}
-            <View style={styles.modalActions}>
-              <Pressable
-                onPress={() => setModal(null)}
-                style={[styles.modalButton, { borderColor: colors.border }]}
-              >
-                <Text style={{ color: colors.text }}>Cancelar</Text>
-              </Pressable>
-              <Pressable
-                disabled={
-                  mutation.isPending ||
-                  !/[1-9]/.test(parseMoneyInput(amount)) ||
-                  (modal === "budget" && !categoryId) ||
-                  (modal === "goal" && name.trim().length < 2)
-                }
-                onPress={() => mutation.mutate()}
-                style={[
-                  styles.modalButton,
-                  { backgroundColor: colors.primary },
-                ]}
-              >
-                <Text style={{ color: "#FFF", fontWeight: "800" }}>Salvar</Text>
-              </Pressable>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        <View style={{ gap: spacing.md }}>
+          {modal === "goal" ? (
+            <Field
+              label="Nome da meta"
+              value={name}
+              onChangeText={setName}
+              placeholder="Ex.: Viagem"
+              maxLength={80}
+            />
+          ) : null}
+          {modal === "budget" ? (
+            <Chips
+              label="Categoria"
+              options={(categories.data ?? [])
+                .filter((item) => item.type === "EXPENSE")
+                .map((item) => ({ value: item.id, label: item.name }))}
+              selected={[categoryId]}
+              onToggle={setCategoryId}
+            />
+          ) : null}
+          <MoneyInput size="normal" label={common.value} value={amount} onChange={setAmount} />
+          <ErrorText error={mutation.error} />
+        </View>
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -418,9 +376,14 @@ const styles = StyleSheet.create({
     fontSize: 26,
     fontWeight: "800",
     letterSpacing: -0.7,
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
     marginTop: spacing.md,
   },
-  subtitle: { fontSize: 14, marginTop: -4, marginBottom: spacing.lg },
+  subtitle: { fontSize: 14, marginBottom: spacing.lg },
   section: { fontSize: 17, fontWeight: "800", marginTop: spacing.md },
   sectionHeader: {
     flexDirection: "row",
@@ -446,42 +409,6 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 15,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  backdrop: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
-  modal: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xxxl,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    gap: spacing.md,
-  },
-  modalTitle: { fontSize: 19, fontWeight: "800" },
-  input: {
-    height: 52,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    fontSize: 16,
-  },
-  categoryOptions: { gap: spacing.xs },
-  categoryChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderWidth: 1,
-    borderRadius: radius.pill,
-  },
-  modalActions: { flexDirection: "row", gap: spacing.sm },
-  modalButton: {
-    flex: 1,
-    height: 50,
-    borderWidth: 1,
-    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -9,21 +9,31 @@ import {
   CategoryType,
   TransactionStatus,
   TransactionType,
+  TransferDirection,
 } from '../../generated/prisma/enums.js';
+import { SAVING_ACCOUNT_TYPES } from '../../common/finance/saving-accounts.js';
+import { brazilianDay } from '../../common/validation/calendar-date.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import type { TransactionQueryDto } from './dto/transaction-query.dto.js';
 import type { UpdateTransactionDto } from './dto/update-transaction.dto.js';
+import { CreditCardsService } from '../credit-cards/credit-cards.service.js';
 import { moneyEffect } from './money-effect.js';
+import { TransfersService } from './transfers.service.js';
 import {
   readAccess,
   resourceOwner,
   transactionAccessWhere,
+  type ReadAccess,
 } from '../../common/access/access.js';
 
 @Injectable()
 export class TransactionsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly transfers: TransfersService,
+    private readonly cards: CreditCardsService,
+  ) {}
 
   async list(userId: string, query: TransactionQueryDto) {
     const access = await readAccess(this.prisma, userId, query.scope ?? 'mine');
@@ -44,6 +54,7 @@ export class TransactionsService {
         query.minAmount || query.maxAmount
           ? { gte: query.minAmount, lte: query.maxAmount }
           : undefined,
+      ...(query.kind === 'SAVING' && (await this.savingWhere(access, query))),
     };
     const items = await this.prisma.transaction.findMany({
       where,
@@ -53,14 +64,65 @@ export class TransactionsService {
         creditCard: { select: { name: true, color: true } },
         user: { select: { id: true, name: true } },
       },
-      orderBy: [{ transactionDate: 'desc' }, { id: 'desc' }],
+      orderBy: [
+        { transactionDate: 'desc' },
+        { createdAt: 'desc' },
+        { id: 'desc' },
+      ],
       take: 21,
       cursor: query.cursor ? { id: query.cursor } : undefined,
       skip: query.cursor ? 1 : 0,
     });
     const hasMore = items.length > 20;
     if (hasMore) items.pop();
-    return { items, nextCursor: hasMore ? items.at(-1)?.id : null };
+    return {
+      items,
+      nextCursor: hasMore ? items.at(-1)?.id : null,
+      previousMonth:
+        hasMore || !query.from
+          ? null
+          : await this.previousMonth(where, query.from),
+    };
+  }
+
+  /** Closest month before `from` with entries for the same filters. */
+  private async previousMonth(where: Prisma.TransactionWhereInput, from: Date) {
+    const last = await this.prisma.transaction.findFirst({
+      where: { ...where, transactionDate: { lt: from } },
+      orderBy: { transactionDate: 'desc' },
+      select: { transactionDate: true },
+    });
+    return last?.transactionDate.toISOString().slice(0, 7) ?? null;
+  }
+
+  /**
+   * "Guardado", with the monthly sheet's rule: the credit half of transfers
+   * into a savings or investment account, except from another one of those.
+   */
+  private async savingWhere(
+    access: ReadAccess,
+    query: TransactionQueryDto,
+  ): Promise<Prisma.TransactionWhereInput> {
+    const betweenSavings = await this.prisma.transaction.findMany({
+      where: {
+        AND: [transactionAccessWhere(access)],
+        type: TransactionType.TRANSFER,
+        transferDirection: TransferDirection.DEBIT,
+        transferGroupId: { not: null },
+        account: { type: { in: SAVING_ACCOUNT_TYPES } },
+        transactionDate: query.to ? { lte: query.to } : undefined,
+      },
+      select: { transferGroupId: true },
+    });
+    return {
+      type: TransactionType.TRANSFER,
+      transferDirection: TransferDirection.CREDIT,
+      account: { type: { in: SAVING_ACCOUNT_TYPES } },
+      transferGroupId: {
+        not: null,
+        notIn: betweenSavings.flatMap((row) => row.transferGroupId ?? []),
+      },
+    };
   }
 
   /**
@@ -102,10 +164,40 @@ export class TransactionsService {
     const access = await readAccess(this.prisma, userId);
     const transaction = await this.prisma.transaction.findFirst({
       where: { id, AND: [transactionAccessWhere(access)] },
+      include: {
+        account: { select: { name: true, color: true } },
+        category: { select: { name: true, icon: true, color: true } },
+        creditCard: { select: { name: true, color: true } },
+        user: { select: { id: true, name: true } },
+        creditCardInvoice: { select: { status: true } },
+        installment: {
+          select: {
+            id: true,
+            description: true,
+            totalAmount: true,
+            installmentCount: true,
+            purchaseDate: true,
+          },
+        },
+      },
     });
     if (!transaction)
       throw new NotFoundException('Movimentação não encontrada.');
-    return transaction;
+    const otherHalf = transaction.transferGroupId
+      ? await this.prisma.transaction.findFirst({
+          where: {
+            transferGroupId: transaction.transferGroupId,
+            id: { not: id },
+            AND: [transactionAccessWhere(access)],
+          },
+          select: { account: { select: { name: true } } },
+        })
+      : null;
+    return {
+      ...transaction,
+      /** The other account of a transfer, when the caller may see it. */
+      counterpart: otherHalf?.account ?? null,
+    };
   }
 
   /** Owner-only lookup. */
@@ -120,7 +212,7 @@ export class TransactionsService {
 
   /**
    * Lookup for edits and deletes: the owner, or the family member who posted
-   * it on an account still shared with them (checked by resourceOwner).
+   * it on an account or card still shared with them (checked by resourceOwner).
    */
   private async getWritable(userId: string, id: string) {
     const transaction = await this.prisma.transaction.findFirst({
@@ -129,10 +221,13 @@ export class TransactionsService {
     if (!transaction)
       throw new NotFoundException('Movimentação não encontrada.');
     if (transaction.userId !== userId) {
-      const owner = transaction.accountId
-        ? await resourceOwner(this.prisma, userId, {
-            accountId: transaction.accountId,
-          })
+      const target = transaction.accountId
+        ? { accountId: transaction.accountId }
+        : transaction.creditCardId
+          ? { creditCardId: transaction.creditCardId }
+          : null;
+      const owner = target
+        ? await resourceOwner(this.prisma, userId, target)
         : null;
       if (owner !== transaction.userId)
         throw new NotFoundException('Movimentação não encontrada.');
@@ -191,10 +286,24 @@ export class TransactionsService {
   async update(userId: string, id: string, dto: UpdateTransactionDto) {
     const existing = await this.getWritable(userId, id);
     const ownerId = existing.userId;
-    if (existing.type === TransactionType.TRANSFER)
-      throw new BadRequestException(
-        'Edite transferências pelo fluxo de transferência.',
-      );
+    this.assertNotOpeningBalance(existing.type);
+    if (existing.type === TransactionType.TRANSFER) {
+      if (!existing.transferGroupId)
+        throw new BadRequestException(
+          'Para mudar o pagamento da fatura, exclua-o e pague de novo.',
+        );
+      if (dto.type || dto.accountId || dto.categoryId || dto.status)
+        throw new BadRequestException(
+          'Em uma transferência só dá para mudar valor, data, descrição e observações.',
+        );
+      await this.transfers.update(userId, existing.transferGroupId, {
+        amount: dto.amount,
+        description: dto.description,
+        transactionDate: dto.transactionDate,
+        notes: dto.notes,
+      });
+      return this.get(userId, id);
+    }
     if (existing.creditCardId)
       throw new BadRequestException(
         'Compras no cartão são editadas pela compra (PATCH /credit-cards/purchases/:id).',
@@ -273,14 +382,19 @@ export class TransactionsService {
   async remove(userId: string, id: string) {
     const existing = await this.getWritable(userId, id);
     const ownerId = existing.userId;
-    if (existing.type === TransactionType.TRANSFER)
-      throw new BadRequestException(
-        'Exclua transferências pelo fluxo de transferência.',
-      );
-    if (existing.creditCardId)
-      throw new BadRequestException(
-        'Compras no cartão são excluídas pela compra (DELETE /credit-cards/purchases/:id).',
-      );
+    this.assertNotOpeningBalance(existing.type);
+    // Entries made of several records are undone by the service that made them.
+    if (existing.type === TransactionType.TRANSFER) {
+      if (existing.transferGroupId)
+        return this.transfers.remove(userId, existing.transferGroupId);
+      if (existing.creditCardInvoiceId)
+        return this.cards.undoInvoicePayment(
+          userId,
+          existing.creditCardInvoiceId,
+        );
+    }
+    if (existing.installmentId)
+      return this.cards.removePurchase(userId, existing.installmentId);
     if (!existing.accountId)
       throw new BadRequestException('Movimentação sem conta associada.');
     const accountId = existing.accountId;
@@ -313,7 +427,11 @@ export class TransactionsService {
 
   async duplicate(userId: string, id: string) {
     const item = await this.get(userId, id);
-    if (item.type === TransactionType.TRANSFER || item.creditCardId)
+    if (
+      item.creditCardId ||
+      (item.type !== TransactionType.INCOME &&
+        item.type !== TransactionType.EXPENSE)
+    )
       throw new BadRequestException(
         'Esta movimentação não pode ser duplicada por este fluxo.',
       );
@@ -325,7 +443,7 @@ export class TransactionsService {
       type: item.type,
       amount: item.amount.toFixed(4),
       description: item.description,
-      transactionDate: new Date(),
+      transactionDate: brazilianDay(),
       status: item.status,
       notes: item.notes ?? undefined,
     });
@@ -372,6 +490,15 @@ export class TransactionsService {
   private assertManualType(type: TransactionType) {
     if (type === TransactionType.TRANSFER)
       throw new BadRequestException('Use o endpoint de transferências.');
+    this.assertNotOpeningBalance(type);
+  }
+
+  /** The opening balance belongs to the account and is edited there. */
+  private assertNotOpeningBalance(type: TransactionType) {
+    if (type === TransactionType.OPENING_BALANCE)
+      throw new BadRequestException(
+        'O saldo inicial é alterado na edição da conta.',
+      );
   }
 
   private unchanged(existing: {

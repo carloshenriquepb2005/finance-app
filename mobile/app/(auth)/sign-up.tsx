@@ -3,7 +3,6 @@ import { router } from "expo-router";
 import { Controller, useForm } from "react-hook-form";
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -11,6 +10,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { z } from "zod";
+import { FormScroll } from "../../src/components/keyboard";
 import { supabase } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
 import { radius, spacing } from "../../src/theme/tokens";
@@ -49,10 +49,7 @@ export default function SignUpScreen() {
   });
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-      >
+      <FormScroll contentContainerStyle={styles.content}>
         <Pressable accessibilityRole="button" onPress={() => goBackOr("/(auth)/sign-in")}>
           <Text style={{ color: colors.primary, fontWeight: "700" }}>
             ‹ Voltar
@@ -129,7 +126,7 @@ export default function SignUpScreen() {
           Ao continuar, você concorda com os Termos de Uso e a Política de
           Privacidade.
         </Text>
-      </ScrollView>
+      </FormScroll>
     </SafeAreaView>
   );
 }

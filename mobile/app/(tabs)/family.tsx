@@ -1,9 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
-import { router } from "expo-router";
-import { useState } from "react";
-import { Platform, Share, Text, View } from "react-native";
+import { router, useScrollToTop } from "expo-router";
+import { useRef, useState } from "react";
+import { Platform, Pressable, Share, Text, View, type ScrollView } from "react-native";
 import { ErrorState, LoadingState } from "../../src/components/screen-state";
 import {
   Button,
@@ -37,6 +37,41 @@ function inviteLink(token: string) {
       ? window.location.origin
       : process.env.EXPO_PUBLIC_WEB_URL?.replace(/\/$/, "");
   return base ? `${base}/join?code=${token}` : null;
+}
+
+/** What the feature is for: open for newcomers, one tap away for everyone else. */
+function About({ startOpen }: { startOpen: boolean }) {
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <Card>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityHint={open ? t.about.hide : t.about.show}
+        onPress={() => setOpen((value) => !value)}
+        style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
+      >
+        <Ionicons name="people-circle-outline" size={26} color={colors.primary} />
+        <Text style={{ color: colors.text, fontWeight: "800", fontSize: typography.body, flex: 1 }}>
+          {t.about.title}
+        </Text>
+        <Ionicons
+          name={open ? "chevron-up" : "chevron-down"}
+          size={20}
+          color={colors.textMuted}
+        />
+      </Pressable>
+      {open
+        ? t.about.points.map((point) => (
+            <View key={point} style={{ flexDirection: "row", gap: spacing.sm }}>
+              <Ionicons name="checkmark-circle" size={20} color={colors.success} />
+              <Text style={{ color: colors.text, fontSize: typography.body, flex: 1 }}>{point}</Text>
+            </View>
+          ))
+        : null}
+    </Card>
+  );
 }
 
 function NoFamily() {
@@ -405,6 +440,8 @@ function Sharing({ family }: { family: Family }) {
 
 export default function FamilyScreen() {
   const query = useFamily();
+  const scroll = useRef<ScrollView>(null);
+  useScrollToTop(scroll);
   if (query.isLoading) return <LoadingState label={common.loadingMessages.family} />;
   if (query.isError || !query.data)
     return (
@@ -415,7 +452,8 @@ export default function FamilyScreen() {
     );
   const { family } = query.data;
   return (
-    <Screen title={family?.name ?? t.title}>
+    <Screen title={family?.name ?? t.title} scrollRef={scroll}>
+      <About key={family ? "member" : "new"} startOpen={!family} />
       {family ? (
         <>
           <Members family={family} />

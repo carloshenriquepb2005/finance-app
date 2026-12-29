@@ -6,6 +6,7 @@ import {
   CategoryType,
   TransactionStatus,
   TransactionType,
+  TransferDirection,
 } from '../src/generated/prisma/enums.js';
 
 if (process.env.NODE_ENV === 'production')
@@ -51,6 +52,17 @@ async function seed() {
   });
   await prisma.transaction.createMany({
     data: [
+      {
+        userId,
+        accountId: account.id,
+        type: TransactionType.OPENING_BALANCE,
+        transferDirection: TransferDirection.CREDIT,
+        amount: account.initialBalance,
+        description: 'Saldo inicial',
+        transactionDate: new Date(),
+        status: TransactionStatus.PAID,
+        paidAt: new Date(),
+      },
       {
         userId,
         accountId: account.id,

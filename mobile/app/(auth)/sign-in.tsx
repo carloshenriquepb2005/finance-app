@@ -1,13 +1,16 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Ionicons } from "@expo/vector-icons";
 import { Link, router } from "expo-router";
+import { useRef } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { z } from "zod";
+import { FormScroll } from "../../src/components/keyboard";
 import { supabase } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
 import { radius, spacing } from "../../src/theme/tokens";
+import { useExitOnDoubleBack } from "../../src/utils/use-back";
 
 const schema = z.object({
   email: z.email("Digite um e-mail válido."),
@@ -17,6 +20,8 @@ type Values = z.infer<typeof schema>;
 
 export default function SignInScreen() {
   const { colors } = useTheme();
+  const password = useRef<TextInput>(null);
+  useExitOnDoubleBack({ onlyAtRoot: true });
   const {
     control,
     handleSubmit,
@@ -36,7 +41,7 @@ export default function SignInScreen() {
   });
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <View style={styles.content}>
+      <FormScroll contentContainerStyle={styles.content}>
         <View style={[styles.logo, { backgroundColor: colors.primary }]}>
           <Text style={styles.logoText}>f</Text>
         </View>
@@ -57,6 +62,9 @@ export default function SignInScreen() {
                 autoCapitalize="none"
                 autoComplete="email"
                 keyboardType="email-address"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => password.current?.focus()}
                 value={value}
                 onChangeText={onChange}
                 onBlur={onBlur}
@@ -84,8 +92,11 @@ export default function SignInScreen() {
             <View style={styles.field}>
               <Text style={[styles.label, { color: colors.text }]}>Senha</Text>
               <TextInput
+                ref={password}
                 accessibilityLabel="Senha"
                 secureTextEntry
+                returnKeyType="done"
+                onSubmitEditing={() => void submit()}
                 autoComplete="password"
                 value={value}
                 onChangeText={onChange}
@@ -148,13 +159,13 @@ export default function SignInScreen() {
             Criar conta
           </Link>
         </Text>
-      </View>
+      </FormScroll>
     </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  content: { flex: 1, justifyContent: "center", padding: spacing.xl },
+  content: { flexGrow: 1, justifyContent: "center", padding: spacing.xl },
   logo: {
     width: 48,
     height: 48,

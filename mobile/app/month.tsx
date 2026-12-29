@@ -3,8 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { FormScroll } from "../src/components/keyboard";
 import { LineEditor, type Line } from "../src/components/line-editor";
 import { MonthGrid } from "../src/components/month-grid";
 import { MoneyInput } from "../src/components/money-input";
@@ -12,9 +13,10 @@ import { PaymentPicker } from "../src/components/payment-picker";
 import { SAVINGS_KINDS, SPEND_KINDS } from "../src/components/create-resource-sheet";
 import { StepHeader } from "../src/components/step-header";
 import { useToast } from "../src/components/toast";
-import { Button, ErrorText } from "../src/components/ui";
+import { Button, ErrorText, ToggleRow } from "../src/components/ui";
 import { common } from "../src/i18n/common";
 import { month as t } from "../src/i18n/month";
+import { sheet as sheetCopy } from "../src/i18n/sheet";
 import { useAccounts, useCards, useCategories, usePostable } from "../src/services/family";
 import {
   invalidateFinance,
@@ -46,6 +48,8 @@ type Draft = {
   expenses: Line[];
   cards: Record<string, CardState>;
   savingAmount: string;
+  /** Only when it left one of the person's accounts is it taken from "Sobrou". */
+  savingHasSource?: boolean;
   savingFrom?: string;
   savingTo?: string;
 };
@@ -145,10 +149,9 @@ export default function MonthWizard() {
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect -- pick defaults once the accounts arrive */
     if (!draft.accountId && spend[0]) setDraft((d) => ({ ...d, accountId: spend[0]?.id }));
-    if (!draft.savingFrom && spend[0]) setDraft((d) => ({ ...d, savingFrom: spend[0]?.id }));
     if (!draft.savingTo && savings[0]) setDraft((d) => ({ ...d, savingTo: savings[0]?.id }));
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [spend, savings, draft.accountId, draft.savingFrom, draft.savingTo]);
+  }, [spend, savings, draft.accountId, draft.savingTo]);
 
   const previous = useSheet(shiftMonth(draft.month, -1), "mine");
   // Last month's lines come pre-filled: the person only confirms the values.
@@ -226,14 +229,16 @@ export default function MonthWizard() {
         labels.push(`${card.name}: ${description}`);
       }
     }
-    if (Number(draft.savingAmount) > 0 && draft.savingFrom && draft.savingTo) {
-      items.push({ kind: "SAVING", sourceAccountId: draft.savingFrom, destinationAccountId: draft.savingTo, amount: draft.savingAmount, transactionDate: defaultDateIn(draft.month) });
+    const source = draft.savingHasSource ? draft.savingFrom : undefined;
+    if (Number(draft.savingAmount) > 0 && draft.savingTo && (source || !draft.savingHasSource)) {
+      items.push({ kind: "SAVING", sourceAccountId: source, destinationAccountId: draft.savingTo, amount: draft.savingAmount, transactionDate: defaultDateIn(draft.month) });
       labels.push(t.saving.title);
     }
     const income = sumMoney(items.flatMap((item) => (item.kind === "INCOME" ? [item.amount] : [])));
     const expense = sumMoney(items.flatMap((item) => item.kind === "EXPENSE" ? [item.amount] : item.kind === "CARD_PURCHASE" ? [item.totalAmount] : []));
     const saved = sumMoney(items.flatMap((item) => (item.kind === "SAVING" ? [item.amount] : [])));
-    return { items, labels, income, expense, saved, left: subtractMoney(income, expense, saved) };
+    const left = source ? subtractMoney(income, expense, saved) : subtractMoney(income, expense);
+    return { items, labels, income, expense, saved, left, external: source || !Number(saved) ? null : saved };
   }, [draft, cardList, fallbackCategory]);
 
   const saveAll = async () => {
@@ -275,7 +280,8 @@ export default function MonthWizard() {
     }
     if (current === "saving") {
       if (!(Number(draft.savingAmount) > 0)) return t.problems.savingEmpty;
-      return draft.savingFrom && draft.savingTo ? null : t.problems.savingAccounts;
+      if (!draft.savingTo) return t.problems.savingTo;
+      return draft.savingHasSource && !draft.savingFrom ? t.problems.savingFrom : null;
     }
     return null;
   })();
@@ -324,6 +330,7 @@ export default function MonthWizard() {
               key={line.key}
               line={line}
               index={index}
+              label={text.nameLabel}
               placeholder={text.namePlaceholder}
               categories={income ? incomeCategories : expenseCategories}
               hint={draft.prefilledFor && line.description && income ? t.incomes.same : undefined}
@@ -353,6 +360,7 @@ export default function MonthWizard() {
                   key={line.key}
                   line={line}
                   index={index}
+                  label={t.card.nameLabel}
                   placeholder={t.card.namePlaceholder}
                   categories={expenseCategories}
                   withInstallments
@@ -378,11 +386,14 @@ export default function MonthWizard() {
         <View style={{ gap: spacing.lg }}>
           <StepHeader stepLabel={stepLabel} current={step + 1} total={steps.length} title={t.saving.title} hint={t.saving.hint} />
           <MoneyInput label={t.saving.amount} value={draft.savingAmount} onChange={(savingAmount) => patch({ savingAmount })} />
-          <PaymentPicker label={t.saving.from} accounts={spend} cards={[]} allowCards={false} creatable={SPEND_KINDS} value={draft.savingFrom ? { kind: "account", id: draft.savingFrom } : null} onChange={(choice) => patch({ savingFrom: choice.id })} />
           {savings.length ? null : (
             <Text style={{ color: colors.textMuted, fontSize: typography.body }}>{entry.noSavings}</Text>
           )}
           <PaymentPicker label={t.saving.to} accounts={savings} cards={[]} allowCards={false} creatable={SAVINGS_KINDS} value={draft.savingTo ? { kind: "account", id: draft.savingTo } : null} onChange={(choice) => patch({ savingTo: choice.id })} />
+          <ToggleRow label={entry.savingHasSource} hint={entry.savingHasSourceHint} value={Boolean(draft.savingHasSource)} onChange={(savingHasSource) => patch({ savingHasSource })} />
+          {draft.savingHasSource ? (
+            <PaymentPicker label={t.saving.from} accounts={spend} cards={[]} allowCards={false} creatable={SPEND_KINDS} value={draft.savingFrom ? { kind: "account", id: draft.savingFrom } : null} onChange={(choice) => patch({ savingFrom: choice.id })} />
+          ) : null}
           <Button variant="soft" label={t.saving.none} onPress={() => { patch({ savingAmount: "" }); setStep(step + 1); }} />
         </View>
       );
@@ -402,6 +413,11 @@ export default function MonthWizard() {
                 <Text style={{ color: String(color), fontSize: typography.title, fontWeight: "800" }}>{formatCurrency(String(value))}</Text>
               </View>
             ))}
+            {built.external ? (
+              <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
+                {sheetCopy.externalNote(formatCurrency(built.external))}
+              </Text>
+            ) : null}
             <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
               {t.review.count(built.items.length)}
             </Text>
@@ -428,10 +444,10 @@ export default function MonthWizard() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <FormScroll contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={{ color: colors.textMuted, fontSize: typography.label, fontWeight: "800" }}>{t.title}</Text>
         {stepBody()}
-      </ScrollView>
+      </FormScroll>
       <View style={[styles.footer, { borderTopColor: colors.border, backgroundColor: colors.background }]}>
         <View style={styles.footerInner}>
           {showProblems && blocker ? (

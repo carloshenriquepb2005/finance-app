@@ -105,3 +105,24 @@ export function subtractMoney(first: string, ...others: string[]) {
   const text = (negative ? -cents : cents).toString().padStart(3, "0");
   return `${negative ? "-" : ""}${text.slice(0, -2)}.${text.slice(-2)}`;
 }
+
+export const isNegativeMoney = (value: string | null | undefined) =>
+  value !== null && value !== undefined && toCents(String(value)) < 0n;
+
+export const isZeroMoney = (value: string | null | undefined) =>
+  toCents(String(value ?? "")) === 0n;
+
+/**
+ * Money fields only hold digits, so the minus sign of an overdrawn account is
+ * kept apart and put back here ("150.00", true -> "-150.00").
+ */
+export function withSign(value: string, negative: boolean) {
+  const plain = value.replace("-", "");
+  return negative && !isZeroMoney(plain) ? `-${plain}` : plain;
+}
+
+/** Current balance after the opening balance changes from `before` to `after`. */
+export function balanceAfterOpening(current: string, before: string, after: string) {
+  const difference = subtractMoney(before, after);
+  return subtractMoney(current, difference);
+}

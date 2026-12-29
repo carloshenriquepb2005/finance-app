@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
-  AccountType,
   TransactionStatus,
   TransactionType,
   TransferDirection,
@@ -13,14 +12,14 @@ import {
   transactionAccessWhere,
   type ViewScope,
 } from '../../common/access/access.js';
+import { isSavingAccountType } from '../../common/finance/saving-accounts.js';
 import { PrismaService } from '../../database/prisma.service.js';
 
 const MAX_ROWS = 1000;
-const SAVING_TYPES: string[] = [AccountType.SAVINGS, AccountType.INVESTMENT];
 
 export type SheetRow = {
   id: string;
-  kind: 'INCOME' | 'EXPENSE' | 'CARD_PURCHASE' | 'SAVING';
+  kind: 'INCOME' | 'EXPENSE' | 'CARD_PURCHASE' | 'SAVING' | 'TRANSFER';
   description: string;
   amount: string;
   date: string;
@@ -46,8 +45,13 @@ export type SheetRow = {
     installmentCount: number;
     purchaseDate: string;
   };
-  /** Savings rows: id of the transfer group, used to undo it. */
+  /** Savings and transfers: id of the group, used to edit or undo it. */
   transferGroupId: string | null;
+  /** Savings and transfers: both accounts, when the caller may see them. */
+  fromAccountName: string | null;
+  toAccountName: string | null;
+  /** Savings that did not leave a visible account: not taken from "Sobrou". */
+  external: boolean;
   locked: boolean;
 };
 
@@ -145,6 +149,9 @@ export class MonthlySheetService {
           }
         : null,
       transferGroupId: item.transferGroupId,
+      fromAccountName: null,
+      toAccountName: null,
+      external: false,
       locked: item.creditCardInvoice?.status === 'PAID',
     });
 
@@ -153,6 +160,8 @@ export class MonthlySheetService {
     const cardRows: SheetRow[] = [];
     const transfers = new Map<string, typeof rows>();
     for (const item of rows) {
+      // Part of the balance, never income, expense or savings of the month.
+      if (item.type === TransactionType.OPENING_BALANCE) continue;
       if (item.type === TransactionType.TRANSFER) {
         if (!item.transferGroupId) continue;
         const group = transfers.get(item.transferGroupId) ?? [];
@@ -164,8 +173,10 @@ export class MonthlySheetService {
       else accountRows.push(toRow(item, 'EXPENSE'));
     }
 
-    // Money moved into a savings/investment account from a normal account.
+    // Money put into a savings/investment account, from a normal account or
+    // without an origin. Every other transfer only changes places.
     const savings: SheetRow[] = [];
+    const moved: SheetRow[] = [];
     for (const group of transfers.values()) {
       const credit = group.find(
         (item) => item.transferDirection === TransferDirection.CREDIT,
@@ -173,16 +184,25 @@ export class MonthlySheetService {
       const debit = group.find(
         (item) => item.transferDirection === TransferDirection.DEBIT,
       );
+      const shown = credit ?? debit;
+      if (!shown) continue;
+      const names = {
+        fromAccountName: debit?.account?.name ?? null,
+        toAccountName: credit?.account?.name ?? null,
+      };
       if (
         credit?.account &&
-        SAVING_TYPES.includes(credit.account.type) &&
-        !(debit?.account && SAVING_TYPES.includes(debit.account.type))
+        isSavingAccountType(credit.account.type) &&
+        !isSavingAccountType(debit?.account?.type)
       )
         savings.push({
           ...toRow(credit, 'SAVING'),
+          ...names,
           accountId: debit?.accountId ?? credit.accountId,
           accountName: debit?.account?.name ?? credit.account.name,
+          external: !debit,
         });
+      else moved.push({ ...toRow(shown, 'TRANSFER'), ...names });
     }
 
     const sum = (list: SheetRow[]) =>
@@ -193,6 +213,7 @@ export class MonthlySheetService {
     const income = sum(incomes);
     const expense = sum(accountRows).plus(sum(cardRows));
     const saved = sum(savings);
+    const savedExternal = sum(savings.filter((row) => row.external));
 
     return {
       month,
@@ -229,11 +250,16 @@ export class MonthlySheetService {
       accountRows,
       cardRows,
       savings,
+      /** Between the person's own accounts: outside every total. */
+      transfers: moved,
       totals: {
         income: money(income),
         expense: money(expense),
         saved: money(saved),
-        remaining: money(income.minus(expense).minus(saved)),
+        savedExternal: money(savedExternal),
+        remaining: money(
+          income.minus(expense).minus(saved.minus(savedExternal)),
+        ),
       },
     };
   }

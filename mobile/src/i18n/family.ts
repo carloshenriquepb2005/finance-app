@@ -41,6 +41,17 @@ export const copy = {
   },
   family: {
     title: "Família",
+    about: {
+      title: "Para que serve a Família?",
+      points: [
+        "Junte as pessoas da casa para acompanhar os gastos em comum.",
+        "Você escolhe quais contas e cartões compartilhar, e com quem.",
+        "Quem recebe vê os lançamentos e também pode lançar neles.",
+        "O que você não compartilhar continua só seu, até para o admin.",
+      ],
+      show: "Ver explicação",
+      hide: "Esconder explicação",
+    },
     emptyTitle: "Você ainda não está em uma família",
     emptyBody:
       "Crie uma família e convide as pessoas, ou entre com o código que um admin te enviou.",
@@ -147,6 +158,7 @@ export const copy = {
       person: "Pessoa",
       category: "Categoria",
       source: "Conta / cartão",
+      status: "Situação",
       amount: "Valor",
     },
   },

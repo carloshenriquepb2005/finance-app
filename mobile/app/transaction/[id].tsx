@@ -2,85 +2,107 @@ import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ACCOUNT_KINDS, CreateResourceSheet } from "../../src/components/create-resource-sheet";
 import { ErrorState, LoadingState } from "../../src/components/screen-state";
+import { EditSheet } from "../../src/components/sheet-parts";
+import { useToast } from "../../src/components/toast";
+import { Button, confirmAction, ErrorText } from "../../src/components/ui";
+import { common } from "../../src/i18n/common";
+import { statement as t } from "../../src/i18n/statement";
 import { api } from "../../src/services/api";
+import {
+  deleteWarning,
+  draftFromTransaction,
+  isInvoicePayment,
+  persistDraft,
+  type Draft,
+} from "../../src/services/entries";
+import { formatDate, useAccounts, useCategories } from "../../src/services/family";
+import { invalidateFinance } from "../../src/services/finance";
+import { cancelPaymentReminder } from "../../src/services/reminders";
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
-import { common } from "../../src/i18n/common";
-import { radius, spacing } from "../../src/theme/tokens";
-import type { Profile, Transaction } from "../../src/types/api";
+import { layout, radius, spacing, typography } from "../../src/theme/tokens";
+import type { Profile, TransactionDetail } from "../../src/types/api";
 import { formatCurrency } from "../../src/utils/currency";
+import { isCancelled, isMoneyIn, kindLabel, signedAmount } from "../../src/utils/entry-display";
 import { goBackOr } from "../../src/utils/navigation";
-import { useToast } from "../../src/components/toast";
-import { MoneyInput } from "../../src/components/money-input";
-import { confirmAction, DescriptionField } from "../../src/components/ui";
-import { formatDate } from "../../src/services/family";
+
+const backToList = () => goBackOr("/(tabs)/transactions");
+
+/** What to say before deleting this entry, and on the button that does it. */
+function warningFor(item: TransactionDetail, draft: Draft | null) {
+  if (isInvoicePayment(item))
+    return {
+      title: common.dialogs.undoPayment,
+      message: common.dialogs.undoPaymentBody,
+      confirmLabel: common.dialogs.undoPaymentConfirm,
+    };
+  const kind = draft?.kind ?? "EXPENSE";
+  return deleteWarning({
+    // Without the other account there is only one balance to put back.
+    kind: kind === "TRANSFER" && !item.counterpart ? "SAVING" : kind,
+    installments: draft?.installments ?? 1,
+  });
+}
 
 export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
   const client = useQueryClient();
   const toast = useToast();
-  const [editing, setEditing] = useState(false);
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState("0.00");
+  const [editing, setEditing] = useState<Draft | null>(null);
+  const [editingAccount, setEditingAccount] = useState(false);
+  /** The entry is going away: keep what is on screen instead of asking for it again. */
+  const [leaving, setLeaving] = useState(false);
+  const categories = useCategories();
+  const accounts = useAccounts("mine");
   const query = useQuery({
     queryKey: ["transaction", id],
-    enabled: Boolean(id),
-    queryFn: () => api<Transaction>(`/transactions/${id}`),
+    enabled: Boolean(id) && !demoMode && !leaving,
+    queryFn: () => api<TransactionDetail>(`/transactions/${id}`),
   });
   const profile = useQuery({
     queryKey: ["profile"],
     enabled: !demoMode,
     queryFn: () => api<Profile>("/profile"),
   });
-  const refreshLists = async () => {
-    await Promise.all([
-      client.invalidateQueries({ queryKey: ["transactions"] }),
-      client.invalidateQueries({ queryKey: ["dashboard"] }),
-    ]);
-  };
   const update = useMutation({
-    mutationFn: () =>
-      api<Transaction>(`/transactions/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ description: description.trim(), amount }),
-      }),
-    onSuccess: async (item) => {
-      client.setQueryData(["transaction", id], item);
-      await refreshLists();
-      setEditing(false);
+    mutationFn: persistDraft,
+    // Editing a card purchase may recreate its installments with new ids.
+    onMutate: () => setLeaving(Boolean(query.data?.installmentId)),
+    onError: () => setLeaving(false),
+    onSuccess: async () => {
+      setEditing(null);
+      if (query.data?.installmentId) backToList();
+      await invalidateFinance(client);
+      toast(t.updated);
     },
   });
   const duplicate = useMutation({
     mutationFn: () => api(`/transactions/${id}/duplicate`, { method: "POST" }),
     onSuccess: async () => {
-      await refreshLists();
-      toast("Lançamento duplicado com a data de hoje ✓");
+      await invalidateFinance(client);
+      toast(t.duplicated);
     },
   });
   const remove = useMutation({
     mutationFn: () => api(`/transactions/${id}`, { method: "DELETE" }),
+    onMutate: () => setLeaving(true),
+    onError: () => setLeaving(false),
     onSuccess: async () => {
-      await refreshLists();
-      goBackOr("/(tabs)/transactions");
+      void cancelPaymentReminder(id);
+      backToList();
+      await invalidateFinance(client);
+      toast(t.deleted);
     },
   });
   if (demoMode)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-        <ErrorState
-          message="A edição fica disponível ao conectar sua conta."
-          retry={() => goBackOr("/(tabs)/transactions")}
-        />
+        <ErrorState message={t.demo} retry={backToList} />
       </SafeAreaView>
     );
   if (query.isLoading) return <LoadingState label={common.loadingMessages.transaction} />;
@@ -88,40 +110,70 @@ export default function TransactionDetailScreen() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
         <ErrorState
-          message={query.error?.message ?? "Lançamento não encontrado."}
+          message={query.error?.message ?? t.notFound}
           retry={() => void query.refetch()}
         />
       </SafeAreaView>
     );
   const item = query.data;
-  const beginEdit = () => {
-    setDescription(item.description);
-    setAmount(item.amount);
-    setEditing(true);
-  };
-  const error = update.error ?? duplicate.error ?? remove.error;
-  // Family members can read some of each other's rows; only the owner edits.
-  const own = Boolean(profile.data) && item.userId === profile.data?.id;
+  const me = profile.data?.id;
+  // The owner, or the family member who posted it on a shared account or card.
+  const own = Boolean(me) && item.userId === me;
+  const mayChange = own || (Boolean(me) && item.createdById === me);
+  const opening = item.type === "OPENING_BALANCE";
+  const payment = isInvoicePayment(item);
+  const draft = draftFromTransaction(item, mayChange);
+  const locked = Boolean(draft?.locked);
+  const account = accounts.data?.find((entry) => entry.id === item.accountId);
+  const cancelled = isCancelled(item);
+  const other = item.counterpart?.name ?? t.outside;
+  const transfer = item.type === "TRANSFER" && !payment;
+  const rows: [string, string | null | undefined][] = [
+    [t.from, transfer ? (isMoneyIn(item) ? other : item.account?.name) : null],
+    [t.to, transfer ? (isMoneyIn(item) ? item.account?.name : other) : null],
+    [t.where, transfer ? null : (item.creditCard?.name ?? item.account?.name)],
+    [t.category, item.category?.name],
+    [
+      item.installment ? t.purchaseDate : t.date,
+      formatDate(item.installment?.purchaseDate ?? item.transactionDate),
+    ],
+    [
+      t.status,
+      cancelled
+        ? t.cancelled
+        : opening || item.installment
+          ? null
+          : item.status === "PENDING"
+            ? t.pending
+            : t.paid,
+    ],
+    [
+      t.installments,
+      item.installment
+        ? t.installmentsOf(
+            item.installment.installmentCount,
+            formatCurrency(item.installment.totalAmount),
+          )
+        : null,
+    ],
+    [t.owner, own ? null : item.user?.name],
+  ];
+  const warning = warningFor(item, draft);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={styles.header}>
         <Pressable
-          onPress={() => goBackOr("/(tabs)/transactions")}
-          accessibilityLabel="Voltar"
+          accessibilityRole="button"
+          accessibilityLabel={common.back}
+          hitSlop={spacing.sm}
+          onPress={backToList}
         >
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </Pressable>
-        <Text style={[styles.title, { color: colors.text }]}>Detalhes</Text>
-        {own ? (
-          <Pressable
-            onPress={beginEdit}
-            accessibilityLabel="Editar lançamento"
-          >
-            <Ionicons name="create-outline" size={24} color={colors.primary} />
-          </Pressable>
-        ) : (
-          <View style={{ width: 24 }} />
-        )}
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
+          {t.details}
+        </Text>
+        <View style={{ width: 24 }} />
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <View
@@ -130,101 +182,97 @@ export default function TransactionDetailScreen() {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
-          <Text style={{ color: colors.textMuted }}>
-            {item.type === "INCOME" ? "Entrada" : "Gasto"}
+          <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
+            {kindLabel(item)}
           </Text>
-          {editing ? (
-            <>
-              <DescriptionField
-                value={description}
-                onChangeText={setDescription}
-              />
-              <MoneyInput size="normal" value={amount} onChange={setAmount} />
-              <View style={styles.actions}>
-                <Pressable
-                  onPress={() => setEditing(false)}
-                  style={[styles.button, { borderColor: colors.border }]}
-                >
-                  <Text style={{ color: colors.text }}>Cancelar</Text>
-                </Pressable>
-                <Pressable
-                  disabled={
-                    description.trim().length < 2 ||
-                    Number(amount) <= 0 ||
-                    update.isPending
-                  }
-                  onPress={() => update.mutate()}
-                  style={[styles.button, { backgroundColor: colors.primary }]}
-                >
-                  <Text style={{ color: "#FFF", fontWeight: "800" }}>
-                    Salvar
-                  </Text>
-                </Pressable>
+          <Text style={[styles.description, { color: colors.text }]}>{item.description}</Text>
+          <Text
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            style={[
+              styles.amount,
+              {
+                color: cancelled
+                  ? colors.textMuted
+                  : isMoneyIn(item)
+                    ? colors.success
+                    : colors.danger,
+                textDecorationLine: cancelled ? "line-through" : "none",
+              },
+            ]}
+          >
+            {signedAmount(item)}
+          </Text>
+          {rows.map(([label, value]) =>
+            value ? (
+              <View key={label} style={styles.row}>
+                <Text style={{ color: colors.textMuted, fontSize: typography.label }}>{label}</Text>
+                <Text style={[styles.value, { color: colors.text }]}>{value}</Text>
               </View>
-            </>
-          ) : (
-            <>
-              <Text style={[styles.description, { color: colors.text }]}>
-                {item.description}
-              </Text>
-              <Text
-                style={[
-                  styles.amount,
-                  {
-                    color:
-                      item.type === "INCOME" ? colors.success : colors.danger,
-                  },
-                ]}
-              >
-                {item.type === "INCOME" ? "+" : "-"}{" "}
-                {formatCurrency(item.amount)}
-              </Text>
-              <Text style={{ color: colors.textMuted }}>
-                {formatDate(item.transactionDate)} ·{" "}
-                {item.status === "PENDING" ? "Pendente" : "Pago"}
-              </Text>
-            </>
+            ) : null,
           )}
         </View>
-        {error ? (
-          <Text
-            accessibilityRole="alert"
-            style={{ color: colors.danger, textAlign: "center" }}
-          >
-            {error.message}
+        {opening ? (
+          <Text style={{ color: colors.textMuted, fontSize: typography.label }}>{t.openingHint}</Text>
+        ) : null}
+        {locked && mayChange ? (
+          <Text style={{ color: colors.warning, fontWeight: "700", fontSize: typography.label }}>
+            {t.locked}
           </Text>
         ) : null}
-        {own ? (
-          <>
-            <Pressable
-              disabled={duplicate.isPending}
-              onPress={() => duplicate.mutate()}
-              style={[styles.wideButton, { borderColor: colors.border }]}
-            >
-              <Ionicons name="copy-outline" color={colors.primary} size={20} />
-              <Text style={{ color: colors.text, fontWeight: "700" }}>
-                Duplicar lançamento
-              </Text>
-            </Pressable>
-            <Pressable
-              disabled={remove.isPending}
-              onPress={() =>
-                confirmAction(
-                  common.dialogs.deleteEntryBalance,
-                  () => remove.mutate(),
-                  { title: common.dialogs.deleteEntry, confirmLabel: common.dialogs.delete },
-                )
-              }
-              style={[styles.wideButton, { borderColor: colors.danger }]}
-            >
-              <Ionicons name="trash-outline" color={colors.danger} size={20} />
-              <Text style={{ color: colors.danger, fontWeight: "700" }}>
-                Excluir
-              </Text>
-            </Pressable>
-          </>
+        <ErrorText error={duplicate.error ?? remove.error} />
+        {opening && account ? (
+          <Button label={t.editAccount} onPress={() => setEditingAccount(true)} />
+        ) : null}
+        {draft && mayChange && !locked && !cancelled ? (
+          <Button
+            label={t.edit}
+            onPress={() => {
+              update.reset();
+              setEditing(draft);
+            }}
+          />
+        ) : null}
+        {own && !item.creditCardId && (item.type === "INCOME" || item.type === "EXPENSE") ? (
+          <Button
+            variant="soft"
+            label={t.duplicate}
+            disabled={duplicate.isPending}
+            onPress={() => duplicate.mutate()}
+          />
+        ) : null}
+        {!opening && !locked && (payment ? own : mayChange) ? (
+          <Button
+            variant="danger"
+            label={payment ? t.undoPayment : t.delete}
+            disabled={remove.isPending}
+            onPress={() =>
+              confirmAction(warning.message, () => remove.mutate(), {
+                title: warning.title,
+                confirmLabel: warning.confirmLabel,
+              })
+            }
+          />
         ) : null}
       </ScrollView>
+      <EditSheet
+        draft={editing}
+        visible={Boolean(editing)}
+        title={t.edit}
+        categories={categories.data ?? []}
+        paymentLabel={item.creditCard?.name ?? item.account?.name}
+        busy={update.isPending}
+        error={update.error?.message ?? null}
+        onClose={() => setEditing(null)}
+        onSave={(next) => update.mutate(next)}
+        onDelete={null}
+      />
+      <CreateResourceSheet
+        visible={editingAccount}
+        kinds={ACCOUNT_KINDS}
+        editing={account ? { kind: "account", account } : undefined}
+        onClose={() => setEditingAccount(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -237,39 +285,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  title: { fontSize: 17, fontWeight: "800" },
-  content: { padding: spacing.lg, gap: spacing.md },
+  title: { fontSize: typography.title, fontWeight: "800" },
+  content: {
+    padding: spacing.lg,
+    gap: spacing.md,
+    width: "100%",
+    maxWidth: layout.formMaxWidth,
+    alignSelf: "center",
+  },
   card: {
     padding: spacing.xl,
     borderWidth: 1,
     borderRadius: radius.xl,
-    gap: spacing.md,
-  },
-  description: { fontSize: 22, fontWeight: "800" },
-  amount: { fontSize: 30, fontWeight: "900" },
-  input: {
-    height: 52,
-    paddingHorizontal: spacing.md,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    fontSize: 16,
-  },
-  actions: { flexDirection: "row", gap: spacing.sm },
-  button: {
-    flex: 1,
-    height: 48,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  wideButton: {
-    height: 54,
-    borderWidth: 1,
-    borderRadius: radius.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
     gap: spacing.sm,
   },
+  description: { fontSize: typography.headline, fontWeight: "800" },
+  amount: { fontSize: typography.display, fontWeight: "900" },
+  row: { flexDirection: "row", justifyContent: "space-between", gap: spacing.md },
+  value: { flex: 1, textAlign: "right", fontWeight: "700", fontSize: typography.label },
 });

@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, useScrollToTop } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   Pressable,
@@ -12,6 +12,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { BalanceCarousel } from "../../src/components/balance-carousel";
+import { ALL_KINDS, CreateResourceSheet } from "../../src/components/create-resource-sheet";
 import { ErrorState, LoadingState } from "../../src/components/screen-state";
 import { common } from "../../src/i18n/common";
 import { SurfaceCard } from "../../src/components/surface-card";
@@ -22,20 +24,32 @@ import { Chips } from "../../src/components/ui";
 import { useToast } from "../../src/components/toast";
 import { sheet as sheetCopy } from "../../src/i18n/sheet";
 import { copy } from "../../src/i18n/family";
-import { useFamily, type Scope } from "../../src/services/family";
+import { useAccounts, useCards, useFamily, type Scope } from "../../src/services/family";
 import { useSheet } from "../../src/services/finance";
 import { home } from "../../src/i18n/home";
 import { localMonth } from "../../src/utils/date";
 
 import { demoMode } from "../../src/services/supabase";
 import { useTheme } from "../../src/theme/theme-provider";
-import { layout, radius, spacing } from "../../src/theme/tokens";
+import { layout, radius, spacing, typography } from "../../src/theme/tokens";
 import type {
   DashboardSummary,
   Profile,
   Transaction,
 } from "../../src/types/api";
-import { formatCurrency, subtractMoney } from "../../src/utils/currency";
+import { formatCurrency, isNegativeMoney, isZeroMoney, subtractMoney } from "../../src/utils/currency";
+import {
+  categoryLabel,
+  entryIcon,
+  isCancelled,
+  isMoneyIn,
+  signedAmount,
+  sourceLabel,
+} from "../../src/utils/entry-display";
+import { statement } from "../../src/i18n/statement";
+import { openInnerTab } from "../../src/utils/navigation";
+import { openStatement, type StatementFilters } from "../../src/utils/statement";
+import { useExitOnDoubleBack } from "../../src/utils/use-back";
 
 function TransactionRow({
   item,
@@ -45,9 +59,10 @@ function TransactionRow({
   hidden: boolean;
 }) {
   const { colors } = useTheme();
-  const income = item.type === "INCOME";
+  const cancelled = isCancelled(item);
   return (
     <Pressable
+      accessibilityRole="button"
       style={styles.row}
       onPress={() =>
         router.push({ pathname: "/transaction/[id]", params: { id: item.id } })
@@ -60,10 +75,7 @@ function TransactionRow({
         ]}
       >
         <Ionicons
-          name={
-            (item.category?.icon as keyof typeof Ionicons.glyphMap) ??
-            "receipt-outline"
-          }
+          name={entryIcon(item) as keyof typeof Ionicons.glyphMap}
           size={20}
           color={item.category?.color ?? colors.primary}
         />
@@ -76,17 +88,19 @@ function TransactionRow({
           {item.description}
         </Text>
         <Text style={[styles.rowMeta, { color: colors.textMuted }]}>
-          {item.category?.name ?? (item.creditCard ? home.card(item.creditCard.name) : home.transfer)} · {item.account?.name ?? item.creditCard?.name}
+          {[cancelled ? statement.cancelled : null, categoryLabel(item), sourceLabel(item)]
+            .filter(Boolean)
+            .join(" · ")}
         </Text>
       </View>
       <Text
         style={{
-          color: income ? colors.success : colors.text,
+          color: cancelled ? colors.textMuted : isMoneyIn(item) ? colors.success : colors.text,
+          textDecorationLine: cancelled ? "line-through" : "none",
           fontWeight: "800",
         }}
       >
-        {income ? "+ " : "- "}
-        {formatCurrency(item.amount, hidden)}
+        {signedAmount(item, hidden)}
       </Text>
     </Pressable>
   );
@@ -97,7 +111,13 @@ export default function HomeScreen() {
   const [hidden, setHidden] = useState(false);
   const [period, setPeriod] = useState<3 | 6 | 12>(6);
   const [scope, setScope] = useState<Scope>("mine");
+  const [creating, setCreating] = useState(false);
   const family = useFamily();
+  const accounts = useAccounts(scope);
+  const cards = useCards(scope);
+  const scroll = useRef<ScrollView>(null);
+  useScrollToTop(scroll);
+  useExitOnDoubleBack();
   useEffect(() => {
     void AsyncStorage.getItem("finora.hideValues").then((value) =>
       setHidden(value === "true"),
@@ -125,7 +145,8 @@ export default function HomeScreen() {
     !sheetData?.incomes.length &&
     !sheetData?.accountRows.length &&
     !sheetData?.cardRows.length &&
-    !sheetData?.savings.length;
+    !sheetData?.savings.length &&
+    !sheetData?.transfers.length;
   const warned = useRef(false);
   useEffect(() => {
     if (scope !== "family") warned.current = false;
@@ -159,6 +180,7 @@ export default function HomeScreen() {
         income: data.monthIncome,
         expense: data.monthExpenses,
         saved: "0",
+        savedExternal: "0",
         remaining: subtractMoney(data.monthIncome, data.monthExpenses),
       };
   const hour = new Date().getHours();
@@ -170,16 +192,23 @@ export default function HomeScreen() {
       .flatMap((item) => [Number(item.income), Number(item.expenses)]),
     1,
   );
+  const emptyFlow = data.cashFlow
+    .slice(-period)
+    .every((item) => isZeroMoney(item.income) && isZeroMoney(item.expenses));
+  const show = (filters: StatementFilters) => openStatement("index", { scope, filters });
+  const refresh = () =>
+    Promise.all([dashboard.refetch(), sheet.refetch(), accounts.refetch(), cards.refetch()]);
   return (
     <SafeAreaView
       edges={["top"]}
       style={[styles.safe, { backgroundColor: colors.background }]}
     >
       <ScrollView
+        ref={scroll}
         refreshControl={
           <RefreshControl
             refreshing={dashboard.isRefetching}
-            onRefresh={() => void dashboard.refetch()}
+            onRefresh={() => void refresh()}
             tintColor={colors.primary}
           />
         }
@@ -221,50 +250,86 @@ export default function HomeScreen() {
             onToggle={(value) => setScope(value as Scope)}
           />
         ) : null}
-        <View style={[styles.hero, { backgroundColor: colors.primary }]}>
-          <View style={styles.heroGlow} />
-          <View style={styles.balanceLabel}>
-            <Text style={styles.heroLabel}>{ptBR.totalBalance}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                hidden ? home.showValues : home.hideValues
-              }
-              hitSlop={12}
-              onPress={toggleHidden}
-            >
-              <Ionicons
-                name={hidden ? "eye-off-outline" : "eye-outline"}
-                color="#FFFFFF"
-                size={21}
-              />
-            </Pressable>
-          </View>
-          <Text adjustsFontSizeToFit numberOfLines={1} style={styles.balance}>
+        <View style={styles.total}>
+          <Text style={{ color: colors.textMuted, fontSize: typography.label }}>
+            {ptBR.totalBalance}
+          </Text>
+          <Text
+            style={{
+              color: isNegativeMoney(data.totalBalance) && !hidden ? colors.danger : colors.text,
+              fontWeight: "800",
+              fontSize: typography.body,
+            }}
+          >
             {formatCurrency(data.totalBalance, hidden)}
           </Text>
-          <View style={styles.heroFooter}>
-            <Text style={styles.heroFootLabel}>{home.availableBalance}</Text>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={hidden ? home.showValues : home.hideValues}
+            hitSlop={spacing.sm}
+            onPress={toggleHidden}
+          >
+            <Ionicons
+              name={hidden ? "eye-off-outline" : "eye-outline"}
+              color={colors.primary}
+              size={21}
+            />
+          </Pressable>
         </View>
+        <BalanceCarousel
+          // A different list of cards starts again from the first one.
+          key={scope}
+          accounts={accounts.data ?? []}
+          cards={cards.data ?? []}
+          hidden={hidden}
+          onAccount={(account) => show({ accountId: account.id })}
+          onCard={(card) => show({ creditCardId: card.id })}
+          onNew={() => setCreating(true)}
+        />
         <SurfaceCard>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>{home.thisMonth}</Text>
           <View style={styles.monthGrid}>
             {(
               [
-                [home.income, monthTotals.income, colors.success, "arrow-down"],
-                [home.expense, monthTotals.expense, colors.danger, "arrow-up"],
-                [home.saved, monthTotals.saved, colors.primary, "cash-outline"],
-                [home.remaining, monthTotals.remaining, colors.text, "wallet-outline"],
+                [home.income, monthTotals.income, colors.success, "arrow-down", "INCOME"],
+                [home.expense, monthTotals.expense, colors.danger, "arrow-up", "EXPENSE"],
+                [home.saved, monthTotals.saved, colors.primary, "cash-outline", "SAVING"],
+                [
+                  home.remaining,
+                  monthTotals.remaining,
+                  isNegativeMoney(monthTotals.remaining) ? colors.danger : colors.text,
+                  "wallet-outline",
+                  undefined,
+                ],
               ] as const
-            ).map(([label, value, color, icon]) => (
-              <View key={label} style={styles.monthCell}>
-                <Ionicons name={icon} size={16} color={color} />
-                <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>{label}</Text>
-                <Text style={[styles.summaryValue, { color }]}>{formatCurrency(value, hidden)}</Text>
-              </View>
+            ).map(([label, value, color, icon, type]) => (
+              <Pressable
+                key={label}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}, ${formatCurrency(value, hidden)}`}
+                accessibilityHint={home.seeEntries(label)}
+                onPress={() => show(type ? { type } : {})}
+                style={({ pressed }) => [
+                  styles.monthCell,
+                  { borderColor: colors.border, opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                <View style={styles.monthCellTop}>
+                  <Ionicons name={icon} size={16} color={color} />
+                  <Text style={[styles.summaryLabel, { color: colors.textMuted, flex: 1 }]}>{label}</Text>
+                  <Ionicons name="chevron-forward" size={14} color={colors.textMuted} />
+                </View>
+                <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.summaryValue, { color }]}>
+                  {formatCurrency(value, hidden)}
+                </Text>
+              </Pressable>
             ))}
           </View>
+          {isZeroMoney(monthTotals.savedExternal) ? null : (
+            <Text style={[styles.note, { color: colors.textMuted }]}>
+              {sheetCopy.externalNote(formatCurrency(monthTotals.savedExternal, hidden))}
+            </Text>
+          )}
         </SurfaceCard>
         <View style={styles.shortcuts}>
           {(
@@ -315,6 +380,9 @@ export default function HomeScreen() {
               </Text>
             </Pressable>
           </View>
+          {emptyFlow ? (
+            <Text style={[styles.emptyNote, { color: colors.textMuted }]}>{home.emptyChart}</Text>
+          ) : (
           <View style={styles.chart}>
             {data.cashFlow.slice(-period).map((item) => (
               <View key={item.month} style={styles.barGroup}>
@@ -344,10 +412,12 @@ export default function HomeScreen() {
               </View>
             ))}
           </View>
+          )}
         </SurfaceCard>
         {data.budgetAlerts[0] ? (
           <Pressable
-            onPress={() => router.push("/(tabs)/planning")}
+            accessibilityRole="button"
+            onPress={() => openInnerTab("planning", "index")}
             style={[
               styles.insight,
               {
@@ -378,27 +448,43 @@ export default function HomeScreen() {
             <Text style={[styles.sectionTitle, { color: colors.text }]}>
               {ptBR.categories}
             </Text>
-            <Pressable onPress={() => router.push("/(tabs)/transactions")}>
-              <Text style={{ color: colors.primary, fontWeight: "700" }}>
-                {home.details}
-              </Text>
-            </Pressable>
+            {data.categoryBreakdown.length ? (
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={spacing.sm}
+                onPress={() => show({ type: "EXPENSE" })}
+              >
+                <Text style={{ color: colors.primary, fontWeight: "700" }}>
+                  {home.details}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
-          <View
-            style={[styles.categoryBar, { backgroundColor: colors.border }]}
-          >
-            {data.categoryBreakdown.map((category) => (
-              <View
-                key={category.categoryId}
-                style={{
-                  backgroundColor: category.color,
-                  width: `${category.percentage}%`,
-                }}
-              />
-            ))}
-          </View>
+          {data.categoryBreakdown.length ? (
+            <View
+              style={[styles.categoryBar, { backgroundColor: colors.border }]}
+            >
+              {data.categoryBreakdown.map((category) => (
+                <View
+                  key={category.categoryId}
+                  style={{
+                    backgroundColor: category.color,
+                    width: `${category.percentage}%`,
+                  }}
+                />
+              ))}
+            </View>
+          ) : (
+            <Text style={[styles.emptyNote, { color: colors.textMuted }]}>{home.emptyCategories}</Text>
+          )}
           {data.categoryBreakdown.slice(0, 4).map((category) => (
-            <View key={category.categoryId} style={styles.categoryRow}>
+            <Pressable
+              key={category.categoryId}
+              accessibilityRole="button"
+              accessibilityHint={home.seeEntries(category.name)}
+              onPress={() => show({ type: "EXPENSE", categoryId: category.categoryId })}
+              style={styles.categoryRow}
+            >
               <View style={[styles.dot, { backgroundColor: category.color }]} />
               <Text style={[styles.categoryName, { color: colors.text }]}>
                 {category.name}
@@ -411,25 +497,33 @@ export default function HomeScreen() {
               <Text style={[styles.categoryPercent, { color: colors.text }]}>
                 {category.percentage}%
               </Text>
-            </View>
+            </Pressable>
           ))}
         </SurfaceCard>
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
             {ptBR.recent}
           </Text>
-          <Pressable onPress={() => router.push("/(tabs)/transactions")}>
+          <Pressable accessibilityRole="button" hitSlop={spacing.sm} onPress={() => show({})}>
             <Text style={{ color: colors.primary, fontWeight: "700" }}>
               {ptBR.seeAll}
             </Text>
           </Pressable>
         </View>
         <SurfaceCard style={{ paddingVertical: spacing.xs }}>
+          {data.recentTransactions.length ? null : (
+            <Text style={[styles.emptyNote, { color: colors.textMuted }]}>{home.emptyRecent}</Text>
+          )}
           {data.recentTransactions.map((item) => (
             <TransactionRow key={item.id} item={item} hidden={hidden} />
           ))}
         </SurfaceCard>
       </ScrollView>
+      <CreateResourceSheet
+        visible={creating}
+        kinds={ALL_KINDS}
+        onClose={() => setCreating(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -465,67 +559,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  badge: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    position: "absolute",
-    top: 10,
-    right: 10,
-    borderWidth: 1.5,
-    borderColor: "#FFF",
+  monthGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.sm },
+  monthCell: {
+    minWidth: 120,
+    flexGrow: 1,
+    flexBasis: "45%",
+    gap: spacing.xxs,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.sm,
   },
-  hero: {
-    borderRadius: 24,
-    padding: spacing.xl,
-    minHeight: 178,
-    overflow: "hidden",
-    shadowColor: "#5B5CE2",
-    shadowOpacity: 0.22,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 8,
-  },
-  heroGlow: {
-    position: "absolute",
-    width: 210,
-    height: 210,
-    borderRadius: 105,
-    backgroundColor: "rgba(255,255,255,0.09)",
-    right: -70,
-    top: -80,
-  },
-  balanceLabel: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-  heroLabel: { color: "rgba(255,255,255,0.8)", fontWeight: "600" },
-  balance: {
-    color: "#FFF",
-    fontSize: 34,
-    fontWeight: "800",
-    letterSpacing: -1.2,
-    marginTop: spacing.sm,
-  },
-  heroFooter: {
-    marginTop: "auto",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  heroFootLabel: { color: "rgba(255,255,255,0.7)", fontSize: 12 },
-  monthGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, marginTop: spacing.sm },
-  monthCell: { minWidth: 120, flexGrow: 1, flexBasis: "45%", gap: 2 },
+  monthCellTop: { flexDirection: "row", alignItems: "center", gap: spacing.xxs },
+  note: { fontSize: typography.caption, marginTop: spacing.sm },
+  emptyNote: { fontSize: typography.label, lineHeight: 21, paddingVertical: spacing.md },
+  total: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   shortcuts: { flexDirection: "row", gap: spacing.sm },
   shortcut: { flex: 1, minHeight: 76, borderWidth: 1, borderRadius: radius.lg, padding: spacing.sm, alignItems: "center", justifyContent: "center", gap: 4 },
-  summaryRow: { flexDirection: "row", gap: spacing.sm },
-  summaryCard: { flex: 1, padding: spacing.md },
-  smallIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  summaryLabel: { fontSize: 12, marginTop: spacing.sm },
-  summaryValue: { fontSize: 16, fontWeight: "800", marginTop: 3 },
+  summaryLabel: { fontSize: typography.caption },
+  summaryValue: { fontSize: typography.body, fontWeight: "800" },
   sectionHeader: {
     flexDirection: "row",
     justifyContent: "space-between",

@@ -1,9 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { PropsWithChildren } from "react";
+import type { PropsWithChildren, Ref } from "react";
 import {
   Pressable,
-  ScrollView,
+  type ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -13,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { Href } from "expo-router";
 import { DESCRIPTION_MAX_LENGTH } from "../constants/limits";
 import { showDialog, type DialogTone } from "./dialog";
+import { FormScroll } from "./keyboard";
 import { copy } from "../i18n/family";
 import { useTheme } from "../theme/theme-provider";
 import { layout, radius, spacing, touch, typography } from "../theme/tokens";
@@ -21,21 +23,27 @@ import { goBackOr } from "../utils/navigation";
 export function Screen({
   title,
   back,
+  onBack,
+  scrollRef,
   children,
-}: PropsWithChildren<{ title: string; back?: Href }>) {
+}: PropsWithChildren<{
+  title: string;
+  /** Where the arrow goes when there is no history to go back to. */
+  back?: Href;
+  /** Replaces the arrow's action (tabs opened from inside another tab). */
+  onBack?: () => void;
+  scrollRef?: Ref<ScrollView>;
+}>) {
   const { colors } = useTheme();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
-      >
+      <FormScroll ref={scrollRef} contentContainerStyle={styles.content}>
         <View style={styles.header}>
-          {back ? (
+          {back || onBack ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={copy.common.back}
-              onPress={() => goBackOr(back)}
+              onPress={() => (onBack ? onBack() : goBackOr(back ?? "/(tabs)"))}
               hitSlop={spacing.sm}
             >
               <Ionicons name="arrow-back" size={24} color={colors.text} />
@@ -44,7 +52,7 @@ export function Screen({
           <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
         </View>
         {children}
-      </ScrollView>
+      </FormScroll>
     </SafeAreaView>
   );
 }
@@ -215,6 +223,42 @@ export function Chips({
   );
 }
 
+/** A yes/no choice: tapping anywhere on the line flips the switch. */
+export function ToggleRow({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ gap: spacing.xxs }}>
+      <View style={styles.toggle}>
+        <Text
+          onPress={() => onChange(!value)}
+          style={{ color: colors.text, flex: 1, fontWeight: "700", fontSize: typography.body }}
+        >
+          {label}
+        </Text>
+        <Switch
+          accessibilityLabel={label}
+          value={value}
+          onValueChange={onChange}
+          trackColor={{ true: colors.primary, false: colors.border }}
+        />
+      </View>
+      {hint ? (
+        <Text style={{ color: colors.textMuted, fontSize: typography.label }}>{hint}</Text>
+      ) : null}
+    </View>
+  );
+}
+
 export function ErrorText({ error }: { error: Error | string | null }) {
   const { colors } = useTheme();
   if (!error) return null;
@@ -295,6 +339,12 @@ const styles = StyleSheet.create({
     minHeight: 110,
     paddingTop: spacing.sm,
     textAlignVertical: "top",
+  },
+  toggle: {
+    minHeight: touch.min,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
   },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   chip: {

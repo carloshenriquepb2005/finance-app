@@ -5,8 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   BackHandler,
+  Platform,
   Pressable,
-  ScrollView,
+  type ScrollView,
   StyleSheet,
   Text,
   View,
@@ -16,13 +17,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ExportSheet } from "../../src/components/export-sheet";
 import { Segmented } from "../../src/components/segmented";
 import {
-  draftFromRow,
   EditSheet,
   RowCard,
   RowTable,
   SectionHeader,
   Totals,
-  type Draft,
+  transferLabel,
   type RowState,
 } from "../../src/components/sheet-parts";
 import { useToast } from "../../src/components/toast";
@@ -32,7 +32,14 @@ import { copy as familyCopy } from "../../src/i18n/family";
 import { entry } from "../../src/i18n/entry";
 import { exportCopy } from "../../src/i18n/export";
 import { sheet as t } from "../../src/i18n/sheet";
+import { FormScroll } from "../../src/components/keyboard";
 import { api } from "../../src/services/api";
+import {
+  deleteWarning,
+  draftFromRow,
+  persistDraft,
+  type Draft,
+} from "../../src/services/entries";
 import {
   useCategories,
   useFamily,
@@ -41,6 +48,7 @@ import {
 import {
   invalidateFinance,
   isSavingsAccount,
+  isTransferKind,
   useSheet,
   type Sheet,
   type SheetRow,
@@ -50,6 +58,7 @@ import { layout, radius, spacing, touch, typography } from "../../src/theme/toke
 import { formatCurrency, parseMoneyInput, sumMoney } from "../../src/utils/currency";
 import { defaultDateIn, formatDate, localMonth, monthLabel, shiftMonth } from "../../src/utils/date";
 import { sheetHome } from "../../src/utils/sheet-home";
+import { openStatement } from "../../src/utils/statement";
 
 type Section = {
   key: string;
@@ -59,7 +68,7 @@ type Section = {
   total: string;
   /** Blank line to type a new entry in; null when the person cannot add here. */
   blank: Draft | null;
-  addTo?: "saving";
+  addTo?: "SAVING" | "TRANSFER";
   icon: keyof typeof Ionicons.glyphMap;
   tone: "success" | "danger" | "primary";
 };
@@ -69,50 +78,6 @@ type View_ = "overview" | "all" | string;
 
 const isValid = (draft: Draft) =>
   Number(draft.amount) > 0 && draft.description.trim().length >= 2;
-
-/** One request per kind of line; the server keeps balances and invoices right. */
-async function persist(draft: Draft) {
-  if (draft.kind === "SAVING") {
-    // Savings are transfers: both halves and both balances change together.
-    if (!draft.transferGroupId) throw new Error(common.genericError);
-    return api(`/transfers/${draft.transferGroupId}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        amount: draft.amount,
-        description: draft.description.trim() || entry.savingsName,
-        transactionDate: draft.date,
-      }),
-    });
-  }
-  if (draft.kind === "CARD_PURCHASE") {
-    const body = JSON.stringify({
-      categoryId: draft.categoryId,
-      description: draft.description.trim(),
-      totalAmount: draft.amount,
-      installmentCount: draft.installments,
-      purchaseDate: draft.date,
-    });
-    if (draft.purchaseId)
-      return api(`/credit-cards/purchases/${draft.purchaseId}`, { method: "PATCH", body });
-    return api(`/credit-cards/${draft.creditCardId}/purchases`, { method: "POST", body });
-  }
-  const body = JSON.stringify({
-    accountId: draft.accountId,
-    categoryId: draft.categoryId,
-    type: draft.kind,
-    amount: draft.amount,
-    description: draft.description.trim(),
-    transactionDate: draft.date,
-    status: draft.status,
-    dueDate: draft.status === "PENDING" ? (draft.dueDate ?? draft.date) : undefined,
-  });
-  if (draft.id) {
-    const { type: _type, ...patch } = JSON.parse(body) as Record<string, unknown>;
-    void _type;
-    return api(`/transactions/${draft.id}`, { method: "PATCH", body: JSON.stringify(patch) });
-  }
-  return api("/transactions", { method: "POST", body });
-}
 
 export default function SheetScreen() {
   const { colors } = useTheme();
@@ -154,7 +119,7 @@ export default function SheetScreen() {
   // instead of leaving the tab. Only while this tab is on screen.
   useFocusEffect(
     useCallback(() => {
-      if (view === "overview") return undefined;
+      if (Platform.OS !== "android" || view === "overview") return undefined;
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
         setView("overview");
         scroll.current?.scrollTo({ y: 0, animated: false });
@@ -201,6 +166,7 @@ export default function SheetScreen() {
         accountRows: patch(old.accountRows),
         cardRows: patch(old.cardRows),
         savings: patch(old.savings),
+        transfers: patch(old.transfers),
       };
     });
   };
@@ -210,7 +176,7 @@ export default function SheetScreen() {
     setEditError(null);
     patchCache(draft);
     try {
-      await persist(draft);
+      await persistDraft(draft);
       mark(draft.key, "saved");
       await invalidateFinance(client);
       after?.();
@@ -227,10 +193,12 @@ export default function SheetScreen() {
 
   const removeRow = (row: SheetRow) => {
     const draft = draftFromRow(row);
-    confirmAction(row.kind === "SAVING" ? common.dialogs.deleteEntryBalance : common.dialogs.deleteEntryUndo, () => {
+    const transfer = isTransferKind(row.kind);
+    const warning = deleteWarning({ kind: row.kind, installments: draft.installments });
+    confirmAction(warning.message, () => {
       void (async () => {
         try {
-          if (row.kind === "SAVING")
+          if (transfer)
             await api(`/transfers/${row.transferGroupId}`, { method: "DELETE" });
           else if (row.purchase)
             await api(`/credit-cards/purchases/${row.purchase.id}`, { method: "DELETE" });
@@ -239,12 +207,12 @@ export default function SheetScreen() {
           await invalidateFinance(client);
           toast(
             t.deleted,
-            row.kind === "SAVING"
+            transfer
               ? undefined
               : {
                   actionLabel: common.undo,
                   onAction: () =>
-                    void persist({ ...draft, id: undefined, purchaseId: undefined })
+                    void persistDraft({ ...draft, id: undefined, purchaseId: undefined })
                       .then(() => invalidateFinance(client))
                       .catch(() => toast(common.genericError)),
                 },
@@ -253,7 +221,7 @@ export default function SheetScreen() {
           toast(error instanceof Error ? error.message : common.genericError);
         }
       })();
-    }, { title: common.dialogs.deleteEntry, confirmLabel: common.dialogs.delete });
+    }, { title: warning.title, confirmLabel: warning.confirmLabel });
   };
 
   const sections = useMemo<Section[]>(() => {
@@ -328,10 +296,26 @@ export default function SheetScreen() {
         rows: data.savings,
         total: sumMoney(data.savings.map((row) => row.amount)),
         blank: null,
-        addTo: "saving" as const,
+        addTo: "SAVING" as const,
         icon: "cash-outline" as const,
         tone: "primary" as const,
       },
+      // Most months have none, so the block only shows up when there is one.
+      ...(data.transfers.length
+        ? [
+            {
+              key: "transfers",
+              title: t.sections.transfers,
+              subtitle: t.transfersHint,
+              rows: data.transfers,
+              total: sumMoney(data.transfers.map((row) => row.amount)),
+              blank: null,
+              addTo: "TRANSFER" as const,
+              icon: "swap-horizontal-outline" as const,
+              tone: "primary" as const,
+            },
+          ]
+        : []),
     ];
     return list;
   }, [data, expenseCategory, month]);
@@ -378,9 +362,13 @@ export default function SheetScreen() {
   };
   const editingRow =
     editing?.draft.id && data
-      ? [...data.incomes, ...data.accountRows, ...data.cardRows, ...data.savings].find(
-          (row) => row.id === editing.draft.id,
-        )
+      ? [
+          ...data.incomes,
+          ...data.accountRows,
+          ...data.cardRows,
+          ...data.savings,
+          ...data.transfers,
+        ].find((row) => row.id === editing.draft.id)
       : undefined;
 
   const renderSection = (section: Section) => {
@@ -462,14 +450,14 @@ export default function SheetScreen() {
             </Text>
           </Pressable>
         ) : null}
-        {section.addTo === "saving" ? (
+        {section.addTo ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push({ pathname: "/new-entry", params: { kind: "SAVING" } })}
+            onPress={() => router.push({ pathname: "/new-entry", params: { kind: section.addTo } })}
             style={[styles.add, { borderColor: colors.primary }]}
           >
             <Text style={{ color: colors.primary, fontWeight: "800", fontSize: typography.body }}>
-              {entry.titles.SAVING}
+              {entry.titles[section.addTo]}
             </Text>
           </Pressable>
         ) : null}
@@ -544,7 +532,7 @@ export default function SheetScreen() {
             ) : null}
             <Pressable
               accessibilityRole="button"
-              onPress={() => router.push("/(tabs)/transactions")}
+              onPress={() => openStatement("sheet", { scope, month })}
               style={[styles.search, { borderColor: colors.border, backgroundColor: colors.surface }]}
             >
               <Ionicons name="search-outline" size={20} color={colors.primary} />
@@ -554,11 +542,7 @@ export default function SheetScreen() {
             </Pressable>
           </View>
         </View>
-        <ScrollView
-          ref={scroll}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-        >
+        <FormScroll ref={scroll} contentContainerStyle={styles.content}>
           {data?.truncated ? (
             <Text style={{ color: colors.warning, fontSize: typography.label, fontWeight: "700" }}>
               {t.truncated}
@@ -632,7 +616,7 @@ export default function SheetScreen() {
               )}
             </>
           ) : null}
-        </ScrollView>
+        </FormScroll>
         <Totals rows={rowsForTotals} />
       </View>
       <ExportSheet
@@ -644,9 +628,17 @@ export default function SheetScreen() {
       <EditSheet
         draft={editing?.draft ?? null}
         visible={Boolean(editing)}
-        title={editing?.draft.id ? t.editTitle : t.newLine.replace("+ ", "")}
+        title={
+          editing?.draft.kind === "TRANSFER"
+            ? t.editTransfer
+            : editing?.draft.id
+              ? t.editTitle
+              : t.newLine.replace("+ ", "")
+        }
         categories={categories.data ?? []}
-        paymentLabel={editingRow?.accountName ?? undefined}
+        paymentLabel={
+          (editingRow && transferLabel(editingRow)) ?? editingRow?.accountName ?? undefined
+        }
         busy={editing ? states[editing.draft.key] === "saving" : false}
         error={editError}
         onClose={() => {

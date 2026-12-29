@@ -7,13 +7,13 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
-  AccountType,
   StatementDirection,
   StatementImportStatus,
   StatementLineStatus,
   TransactionStatus,
   TransactionType,
 } from '../../generated/prisma/enums.js';
+import { isSavingAccountType } from '../../common/finance/saving-accounts.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
 import { CreditCardsService } from '../credit-cards/credit-cards.service.js';
@@ -32,7 +32,7 @@ import {
 } from './suggestions.js';
 
 const MAX_LINES = 1000;
-const SAVING_TYPES: string[] = [AccountType.SAVINGS, AccountType.INVESTMENT];
+
 const DAY = 86_400_000;
 
 type UploadedFile = { originalname: string; buffer: Buffer };
@@ -418,7 +418,7 @@ export class StatementImportsService {
             where: { id: dto.destinationAccountId, userId, active: true },
             select: { type: true },
           });
-          if (!target || !SAVING_TYPES.includes(target.type))
+          if (!isSavingAccountType(target?.type))
             throw new BadRequestException(
               'Escolha uma conta de poupança ou investimento.',
             );

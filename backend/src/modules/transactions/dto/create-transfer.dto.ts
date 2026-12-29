@@ -4,7 +4,14 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class CreateTransferDto {
-  @ApiProperty({ format: 'uuid' }) @IsUUID() sourceAccountId!: string;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Where the money came from. Leave it out for savings without an origin: only the destination balance changes, and it must be a SAVINGS or INVESTMENT account.',
+  })
+  @IsOptional()
+  @IsUUID()
+  sourceAccountId?: string;
   @ApiProperty({ format: 'uuid' }) @IsUUID() destinationAccountId!: string;
   @ApiProperty({ example: '100.00' })
   @IsPositiveMoney()

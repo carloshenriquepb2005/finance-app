@@ -34,7 +34,11 @@ describe('user-scoped services', () => {
     await new CreditCardsService(prisma as never).list(userId);
     await new GoalsService(prisma as never).list(userId);
     await new RecurringService(prisma as never).list(userId);
-    await new TransactionsService(prisma as never).list(userId, {});
+    await new TransactionsService(
+      prisma as never,
+      {} as never,
+      {} as never,
+    ).list(userId, {});
     await new ProfilesService(prisma as never, {} as never).get(userId);
     expect(prisma.account.findMany).toHaveBeenCalledWith(
       expect.objectContaining({

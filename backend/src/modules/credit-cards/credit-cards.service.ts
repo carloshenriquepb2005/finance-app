@@ -17,11 +17,13 @@ import {
   resourceOwner,
   type ViewScope,
 } from '../../common/access/access.js';
+import { brazilianDay } from '../../common/validation/calendar-date.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import type {
   CreateCreditCardDto,
   CreateInstallmentPurchaseDto,
   PayInvoiceDto,
+  UpdateCreditCardDto,
   UpdateInstallmentPurchaseDto,
 } from './credit-cards.dto.js';
 import { addBillingMonths, splitInstallments } from './installment-dates.js';
@@ -81,6 +83,29 @@ export class CreditCardsService {
     if (!profile) throw new NotFoundException('Perfil não encontrado.');
     return this.prisma.creditCard.create({
       data: { userId, ...dto, limit: new Prisma.Decimal(dto.limit) },
+    });
+  }
+  /** Owner only. Invoices that already exist keep their dates. */
+  async update(userId: string, id: string, dto: UpdateCreditCardDto) {
+    return this.prisma.$transaction(async (tx) => {
+      const changed = await tx.creditCard.updateMany({
+        where: { id, userId, active: true },
+        data: {
+          ...dto,
+          limit: dto.limit ? new Prisma.Decimal(dto.limit) : undefined,
+        },
+      });
+      if (changed.count !== 1)
+        throw new NotFoundException('Cartão não encontrado.');
+      await tx.auditEvent.create({
+        data: {
+          userId,
+          event: 'CREDIT_CARD_UPDATED',
+          entityType: 'CreditCard',
+          entityId: id,
+        },
+      });
+      return tx.creditCard.findFirstOrThrow({ where: { id, userId } });
     });
   }
   async addPurchase(
@@ -233,7 +258,7 @@ export class CreditCardsService {
     userId: string,
     invoiceId: string,
     accountId: string,
-    paidOn: Date = new Date(),
+    paidOn: Date = brazilianDay(),
   ) {
     {
       const invoice = await tx.creditCardInvoice.findFirst({

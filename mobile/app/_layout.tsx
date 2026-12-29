@@ -48,6 +48,7 @@ function Navigation() {
           <Stack.Screen name="import" />
           <Stack.Screen name="statement/[id]" />
           <Stack.Screen name="notifications" />
+          <Stack.Screen name="accounts" />
           <Stack.Screen name="settings/[section]" />
           <Stack.Screen name="transaction/[id]" />
         </Stack.Protected>

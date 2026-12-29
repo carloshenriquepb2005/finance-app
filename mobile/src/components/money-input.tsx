@@ -115,5 +115,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     paddingHorizontal: spacing.md,
   },
-  input: { flex: 1, fontWeight: "800", paddingVertical: spacing.xs },
+  // minWidth: browsers give inputs a width of their own, wider than the phone.
+  input: { flex: 1, minWidth: 0, fontWeight: "800", paddingVertical: spacing.xs },
 });

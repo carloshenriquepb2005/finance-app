@@ -17,6 +17,7 @@ export const nav = {
     planning: "Planejar: limites e metas",
     cards: "Cartões e faturas",
     accounts: "Contas do banco",
+    myAccount: "Minha conta",
     notifications: "Notificações",
     security: "Segurança e biometria",
     export: "Exportar dados",

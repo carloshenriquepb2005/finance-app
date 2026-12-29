@@ -1,6 +1,7 @@
 import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
-import { AccountType, TransactionType } from '../../generated/prisma/enums.js';
+import { TransactionType } from '../../generated/prisma/enums.js';
+import { isSavingAccountType } from '../../common/finance/saving-accounts.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { CreditCardsService } from '../credit-cards/credit-cards.service.js';
 import type { BatchItemDto, BatchRequestDto } from './dto/batch.dto.js';
@@ -8,11 +9,6 @@ import { TransactionsService } from './transactions.service.js';
 import { TransfersService } from './transfers.service.js';
 
 export type BatchResult = { index: number; kind: string; id: string };
-
-const SAVING_ACCOUNT_TYPES: string[] = [
-  AccountType.SAVINGS,
-  AccountType.INVESTMENT,
-];
 
 @Injectable()
 export class BatchService {
@@ -88,7 +84,7 @@ export class BatchService {
           where: { id: item.destinationAccountId, userId, active: true },
           select: { type: true },
         });
-        if (!destination || !SAVING_ACCOUNT_TYPES.includes(destination.type))
+        if (!isSavingAccountType(destination?.type))
           throw new BadRequestException(
             'Escolha uma conta de poupança ou investimento para guardar.',
           );

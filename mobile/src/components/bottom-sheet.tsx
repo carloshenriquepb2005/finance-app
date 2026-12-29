@@ -1,8 +1,6 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import {
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,10 +11,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme/theme-provider";
 import { radius, spacing, typography } from "../theme/tokens";
 import { common } from "../i18n/common";
+import { KeyboardLift } from "./keyboard";
 
 /**
  * Slides up from the bottom. `footer` stays pinned under the scrolling body,
- * so the main action (e.g. "Salvar") is always on screen.
+ * so the main action (e.g. "Salvar") is always on screen. The whole sheet
+ * rises with the keyboard.
  */
 export function BottomSheet({
   visible,
@@ -37,12 +37,11 @@ export function BottomSheet({
       visible={visible}
       transparent
       animationType="slide"
+      statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={{ flex: 1 }}
-      >
+      <KeyboardLift>
         {/* Backdrop and sheet are siblings: wrapping the ScrollView in a
             Pressable made both fight for the touch and the scroll stuttered. */}
         <View style={styles.root}>
@@ -86,7 +85,7 @@ export function BottomSheet({
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

@@ -17,20 +17,20 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LoadingState } from "../../src/components/screen-state";
 import { useToast } from "../../src/components/toast";
-import { ACCOUNT_KINDS, CreateResourceSheet } from "../../src/components/create-resource-sheet";
+import { FormScroll } from "../../src/components/keyboard";
 import { confirmAction } from "../../src/components/ui";
 import { ExportSheet } from "../../src/components/export-sheet";
 import { exportCopy } from "../../src/i18n/export";
 import { localMonth } from "../../src/utils/date";
 import { settings as t } from "../../src/i18n/settings";
-import { isSavingsAccount } from "../../src/services/finance";
+
 import { useAuth } from "../../src/providers/auth-provider";
 import { api } from "../../src/services/api";
 import { useTheme } from "../../src/theme/theme-provider";
 import { common } from "../../src/i18n/common";
 import { radius, spacing } from "../../src/theme/tokens";
 import type { Profile } from "../../src/types/api";
-import { formatCurrency } from "../../src/utils/currency";
+
 import { goBackOr } from "../../src/utils/navigation";
 
 const titles: Record<string, string> = {
@@ -78,22 +78,12 @@ function AccountSettings() {
   const toast = useToast();
   const [deleteText, setDeleteText] = useState("");
   const [editing, setEditing] = useState(false);
-  const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const profile = useQuery({
     queryKey: ["profile"],
     queryFn: () => api<Profile>("/profile"),
   });
-  type Account = {
-    id: string;
-    name: string;
-    type: string;
-    currentBalance: string;
-  };
-  const accounts = useQuery({
-    queryKey: ["accounts"],
-    queryFn: () => api<Account[]>("/accounts"),
-  });
+
   const save = useMutation({
     mutationFn: () =>
       api<Profile>("/profile", {
@@ -117,10 +107,7 @@ function AccountSettings() {
       router.replace("/(auth)/sign-in");
     },
   });
-  const deactivateAccount = useMutation({
-    mutationFn: (id: string) => api(`/accounts/${id}`, { method: "DELETE" }),
-    onSuccess: () => accounts.refetch(),
-  });
+
   if (profile.isLoading) return <LoadingState label={common.loadingMessages.account} />;
   const startEditing = () => {
     setName(profile.data?.name ?? "");
@@ -132,9 +119,9 @@ function AccountSettings() {
     borderColor: colors.border,
     backgroundColor: colors.surface,
   };
-  const problem = save.error ?? remove.error ?? deactivateAccount.error;
+  const problem = save.error ?? remove.error;
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <FormScroll contentContainerStyle={styles.content}>
       <Text style={[styles.sectionTitle, { color: colors.text, marginTop: 0 }]}>
         {t.personalInfo}
       </Text>
@@ -183,55 +170,6 @@ function AccountSettings() {
           <Text style={{ color: colors.primary, fontWeight: "800" }}>{t.editInfo}</Text>
         </Pressable>
       )}
-      <Text style={[styles.sectionTitle, { color: colors.text }]}>{t.myAccounts}</Text>
-      {accounts.data && !accounts.data.length ? (
-        <Text style={{ color: colors.textMuted }}>{t.noAccounts}</Text>
-      ) : null}
-      {(accounts.data ?? []).map((account) => (
-        <View
-          key={account.id}
-          style={[
-            styles.accountRow,
-            { borderColor: colors.border, backgroundColor: colors.surface },
-          ]}
-        >
-          <Ionicons
-            name={isSavingsAccount(account) ? "cash-outline" : "wallet-outline"}
-            size={21}
-            color={colors.primary}
-          />
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.text, fontWeight: "700" }}>{account.name}</Text>
-            <Text style={{ color: colors.textMuted }}>
-              {t.accountTypes[account.type] ?? account.type} · {formatCurrency(account.currentBalance)}
-            </Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.deactivate(account.name)}
-            hitSlop={spacing.sm}
-            onPress={() =>
-              confirmAction(
-                common.dialogs.deactivateAccountBody,
-                () => deactivateAccount.mutate(account.id),
-                { title: common.dialogs.deactivateAccount, confirmLabel: common.dialogs.deactivate },
-              )
-            }
-          >
-            <Ionicons name="trash-outline" size={20} color={colors.danger} />
-          </Pressable>
-        </View>
-      ))}
-      <ActionButton
-        label={t.addAccount}
-        icon="add-circle-outline"
-        onPress={() => setAdding(true)}
-      />
-      <CreateResourceSheet
-        visible={adding}
-        kinds={ACCOUNT_KINDS}
-        onClose={() => setAdding(false)}
-      />
       <Text style={{ color: colors.textMuted, marginTop: spacing.xl }}>{t.deleteHint}</Text>
       <TextInput
         accessibilityLabel={t.deleteConfirmLabel}
@@ -262,7 +200,7 @@ function AccountSettings() {
       >
         <Text style={{ color: colors.danger, fontWeight: "800" }}>{t.deleteAccount}</Text>
       </Pressable>
-    </ScrollView>
+    </FormScroll>
   );
 }
 
@@ -490,14 +428,6 @@ const styles = StyleSheet.create({
   },
   rowTitle: { fontSize: 17, fontWeight: "800" },
   sectionTitle: { fontSize: 18, fontWeight: "800", marginTop: spacing.lg },
-  accountRow: {
-    minHeight: 60,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
+
   link: { paddingVertical: spacing.sm },
 });

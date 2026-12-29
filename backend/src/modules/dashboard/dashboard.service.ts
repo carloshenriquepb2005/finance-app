@@ -4,6 +4,7 @@ import {
   TransactionStatus,
   TransactionType,
 } from '../../generated/prisma/enums.js';
+import { brazilianDay } from '../../common/validation/calendar-date.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
   accountAccessWhere,
@@ -12,7 +13,10 @@ import {
   type ViewScope,
 } from '../../common/access/access.js';
 
-function monthBounds(date = new Date()) {
+/** Longest period the home chart can show. */
+const CASH_FLOW_MONTHS = 12;
+
+function monthBounds(date = brazilianDay()) {
   return {
     start: new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)),
     end: new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)),
@@ -27,8 +31,12 @@ export class DashboardService {
     const access = await readAccess(this.prisma, userId, view);
     const visible = { AND: [transactionAccessWhere(access)] };
     const { start, end } = monthBounds();
-    const sixMonthsAgo = new Date(
-      Date.UTC(start.getUTCFullYear(), start.getUTCMonth() - 5, 1),
+    const flowStart = new Date(
+      Date.UTC(
+        start.getUTCFullYear(),
+        start.getUTCMonth() - (CASH_FLOW_MONTHS - 1),
+        1,
+      ),
     );
     const nextWeek = new Date();
     nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
@@ -105,7 +113,7 @@ export class DashboardService {
           ...visible,
           status: TransactionStatus.PAID,
           type: { in: [TransactionType.INCOME, TransactionType.EXPENSE] },
-          transactionDate: { gte: sixMonthsAgo, lt: end },
+          transactionDate: { gte: flowStart, lt: end },
         },
         select: { type: true, amount: true, transactionDate: true },
       }),
@@ -147,7 +155,7 @@ export class DashboardService {
       string,
       { month: string; income: Prisma.Decimal; expenses: Prisma.Decimal }
     >();
-    for (let index = 5; index >= 0; index -= 1) {
+    for (let index = CASH_FLOW_MONTHS - 1; index >= 0; index -= 1) {
       const date = new Date(
         Date.UTC(start.getUTCFullYear(), start.getUTCMonth() - index, 1),
       );

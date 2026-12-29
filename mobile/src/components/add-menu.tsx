@@ -37,6 +37,13 @@ const options: Option[] = [
     tone: "primary",
   },
   {
+    icon: "swap-horizontal-outline",
+    label: entry.menu.transfer,
+    hint: entry.menu.transferHint,
+    href: { pathname: "/new-entry", params: { kind: "TRANSFER" } },
+    tone: "primary",
+  },
+  {
     icon: "calendar-outline",
     label: entry.menu.month,
     hint: entry.menu.monthHint,

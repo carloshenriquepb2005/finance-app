@@ -1,7 +1,9 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsDate,
   IsEnum,
+  IsIn,
   IsNumberString,
   IsOptional,
   IsString,
@@ -23,6 +25,15 @@ export class TransactionQueryDto extends ScopeQueryDto {
   @IsOptional() @IsUUID() accountId?: string;
   @IsOptional() @IsUUID() categoryId?: string;
   @IsOptional() @IsEnum(TransactionType) type?: TransactionType;
+  /** Same rule as "Guardado" in the monthly sheet. */
+  @ApiPropertyOptional({
+    enum: ['SAVING'],
+    description:
+      'SAVING: money put into savings or investment accounts, one line each.',
+  })
+  @IsOptional()
+  @IsIn(['SAVING'])
+  kind?: 'SAVING';
   @IsOptional() @IsEnum(TransactionStatus) status?: TransactionStatus;
   @IsOptional() @Type(() => Date) @IsDate() from?: Date;
   @IsOptional() @Type(() => Date) @IsDate() to?: Date;

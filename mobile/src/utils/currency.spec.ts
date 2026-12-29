@@ -1,4 +1,8 @@
 import {
+  balanceAfterOpening,
+  isNegativeMoney,
+  isZeroMoney,
+  withSign,
   formatCurrency,
   maskMoneyDigits,
   MONEY_MAX_TEXT,
@@ -37,5 +41,29 @@ describe("maskMoneyDigits", () => {
     expect(result.value).toBe("123456789012345.67");
     expect(result.display).toBe("123.456.789.012.345,67");
     expect(result.display.length).toBeLessThanOrEqual(MONEY_MAX_TEXT);
+  });
+});
+
+describe("overdrawn balances", () => {
+  it("keeps the sign apart from the digits and puts it back", () => {
+    expect(withSign("150.00", true)).toBe("-150.00");
+    expect(withSign("-150.00", true)).toBe("-150.00");
+    expect(withSign("-150.00", false)).toBe("150.00");
+    expect(withSign("0.00", true)).toBe("0.00");
+    expect(withSign("", true)).toBe("");
+  });
+
+  it("recognises negative and zero amounts", () => {
+    expect(isNegativeMoney("-0.01")).toBe(true);
+    expect(isNegativeMoney("-0.00")).toBe(false);
+    expect(isNegativeMoney(null)).toBe(false);
+    expect(isZeroMoney("0")).toBe(true);
+    expect(isZeroMoney("0.0100")).toBe(false);
+  });
+
+  it("moves the current balance only by the change in the opening one", () => {
+    expect(balanceAfterOpening("700", "1000", "1200.00")).toBe("900.00");
+    expect(balanceAfterOpening("-150", "-150", "50.00")).toBe("50.00");
+    expect(balanceAfterOpening("30.10", "0", "-150.00")).toBe("-119.90");
   });
 });

@@ -23,6 +23,11 @@ export type AccountItem = {
   id: string;
   name: string;
   type?: string;
+  color?: string;
+  institution?: string | null;
+  /** Decimal strings; negative when the account is overdrawn. */
+  initialBalance?: string;
+  currentBalance?: string;
   user?: Owner;
   /** Set when a family member shared it with you: their name. */
   sharedBy?: string;
@@ -46,6 +51,9 @@ export type CardItem = {
   limit: string;
   closingDay: number;
   dueDay: number;
+  color?: string;
+  /** In the list: only the oldest invoice still to be paid. */
+  invoices?: Invoice[];
   user?: Owner;
   /** Set when a family member shared it with you: their name. */
   sharedBy?: string;

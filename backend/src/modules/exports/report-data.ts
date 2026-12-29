@@ -1,6 +1,6 @@
+import { isSavingAccountType } from '../../common/finance/saving-accounts.js';
 import { Prisma } from '../../generated/prisma/client.js';
 
-const SAVING_TYPES = new Set(['SAVINGS', 'INVESTMENT']);
 const DAY = 86_400_000;
 /** Longer periods are summarised month by month, shorter ones week by week. */
 const MONTHLY_AFTER_DAYS = 62;
@@ -8,7 +8,7 @@ const MAX_CATEGORIES = 8;
 
 export type ReportRow = {
   id: string;
-  type: 'INCOME' | 'EXPENSE' | 'TRANSFER';
+  type: 'INCOME' | 'EXPENSE' | 'TRANSFER' | 'OPENING_BALANCE';
   amount: Prisma.Decimal;
   description: string;
   transactionDate: Date;
@@ -42,8 +42,10 @@ export type ReportData = {
   income: Prisma.Decimal;
   expense: Prisma.Decimal;
   saved: Prisma.Decimal;
+  /** Part of `saved` that left no visible account: not taken from `left`. */
+  savedExternal: Prisma.Decimal;
   left: Prisma.Decimal;
-  /** (income − expense − saved) / income, in %, or null without income. */
+  /** left / income, in %, or null without income. */
   savingsRate: number | null;
   entries: number;
   expenseCount: number;
@@ -75,7 +77,10 @@ const percent = (part: Prisma.Decimal, whole: Prisma.Decimal) =>
     ? 0
     : part.dividedBy(whole).times(100).toDecimalPlaces(1).toNumber();
 
-/** Money moved from a normal account into a savings or investment account. */
+/**
+ * Money put into a savings or investment account, from a normal account or
+ * without an origin (`external`).
+ */
 function savedRows(rows: ReportRow[]) {
   const groups = new Map<string, ReportRow[]>();
   for (const row of rows) {
@@ -85,16 +90,16 @@ function savedRows(rows: ReportRow[]) {
       row,
     ]);
   }
-  const saved: ReportRow[] = [];
+  const saved: { row: ReportRow; external: boolean }[] = [];
   for (const group of groups.values()) {
     const credit = group.find((item) => item.transferDirection === 'CREDIT');
     const debit = group.find((item) => item.transferDirection === 'DEBIT');
     if (
       credit?.account &&
-      SAVING_TYPES.has(credit.account.type) &&
-      !(debit?.account && SAVING_TYPES.has(debit.account.type))
+      isSavingAccountType(credit.account.type) &&
+      !isSavingAccountType(debit?.account?.type)
     )
-      saved.push(credit);
+      saved.push({ row: credit, external: !debit });
   }
   return saved;
 }
@@ -202,8 +207,11 @@ export function buildReport(
   const saved = savedRows(rows);
   const income = sum(incomes.map((row) => row.amount));
   const expense = sum(expenses.map((row) => row.amount));
-  const savedTotal = sum(saved.map((row) => row.amount));
-  const left = income.minus(expense).minus(savedTotal);
+  const savedTotal = sum(saved.map(({ row }) => row.amount));
+  const savedExternal = sum(
+    saved.flatMap(({ row, external }) => (external ? [row.amount] : [])),
+  );
+  const left = income.minus(expense).minus(savedTotal.minus(savedExternal));
   const pendingRows = [...incomes, ...expenses].filter(
     (row) => row.status === 'PENDING',
   );
@@ -223,12 +231,14 @@ export function buildReport(
     const bucket = bucketOf(row.transactionDate);
     if (bucket) bucket.expense = bucket.expense.plus(row.amount);
   }
-  for (const row of saved) {
+  for (const { row, external } of saved) {
     const bucket = bucketOf(row.transactionDate);
-    if (bucket) bucket.saved = bucket.saved.plus(row.amount);
+    if (!bucket) continue;
+    bucket.saved = bucket.saved.plus(row.amount);
+    if (!external) bucket.net = bucket.net.minus(row.amount);
   }
   for (const bucket of buckets)
-    bucket.net = bucket.income.minus(bucket.expense).minus(bucket.saved);
+    bucket.net = bucket.net.plus(bucket.income).minus(bucket.expense);
 
   const expenseByCategory = slices(
     expenses,
@@ -280,6 +290,10 @@ export function buildReport(
     insights.push(
       `Você guardou ${brl(savedTotal)}${income.isZero() ? '' : ` (${percent(savedTotal, income)}% das entradas)`}.`,
     );
+  if (!savedExternal.isZero())
+    insights.push(
+      `Do que foi guardado, ${brl(savedExternal)} não saíram das suas contas e não descontam do que sobrou.`,
+    );
   if (!cardExpense.isZero() && !expense.isZero())
     insights.push(
       `${percent(cardExpense, expense)}% dos gastos foram no cartão de crédito.`,
@@ -310,7 +324,7 @@ export function buildReport(
   const lines = [
     ...incomes.map((row) => ({ row, kind: 'INCOME' as const })),
     ...expenses.map((row) => ({ row, kind: 'EXPENSE' as const })),
-    ...saved.map((row) => ({ row, kind: 'SAVING' as const })),
+    ...saved.map(({ row }) => ({ row, kind: 'SAVING' as const })),
   ].sort(
     (a, b) =>
       a.row.transactionDate.getTime() - b.row.transactionDate.getTime() ||
@@ -321,6 +335,7 @@ export function buildReport(
     income,
     expense,
     saved: savedTotal,
+    savedExternal,
     left,
     savingsRate,
     entries: lines.length,
