@@ -63,7 +63,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       process.env.IOS_BUNDLE_IDENTIFIER ?? "com.yourcompany.finora",
     supportsTablet: true,
   },
-  extra: { eas: { projectId: process.env.EAS_PROJECT_ID } },
+  // The EAS CLI does not read .env, so the (public) project ID needs a default here.
+  extra: {
+    eas: { projectId: process.env.EAS_PROJECT_ID || "5d4b4fd2-14da-47b0-a689-353aceeb681a" },
+  },
   runtimeVersion: { policy: "appVersion" },
   updates: { fallbackToCacheTimeout: 0 },
 });
